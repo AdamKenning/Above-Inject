@@ -60,12 +60,12 @@ Navigate to Extension settings and click allow user scripts
 
 ### 3. Install Above Inject
 
-Link: <https://raw.githubusercontent.com/AdamKenning/Above-Inject/main/main/myscript.user.js>
+Link: <https://raw.githubusercontent.com/AdamKenning/Above-Inject/main/main/root.user.js>
 
 Paste this link into your brouser search and TamperMonkey will automatically intercept it
 
 ![](imgs/s4.png)
 
-Click install then reload solargain and it should work
+Click install/update then reload solargain and it should work
 
 ![](imgs/s5.png)
