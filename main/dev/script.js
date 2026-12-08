@@ -1,4 +1,4 @@
-const VERSION = "4.1.0";
+const VERSION = "4.1.1";
 
 function extra2(){
 // =====================================================================
@@ -25,12 +25,12 @@ const DEFECT_TYPE_COLOURS = {1:"#9400D3",2:"#6B7280",3:"#1F2937",4:"#DC2626",5:"
     73:"#166534",74:"#5B21B6",75:"#F59E0B",76:"#DC2626",77:"#BE123C",78:"#991B1B",79:"#7C3AED",80:"#F472B6",81:"#14B8A6",82:"#F59E0B",
     83:"#5B21B6",84:"#7C3AED",85:"#475569"};
 // page keybinds: key -> id of the page's own button
-const KEYBINDS = { s: 'Save', d: 'Delete', r: 'OpenCause', t: 'OpenType', f: 'Edit', x: 'Move', c: 'GroupMove', q: 'PrevAnomaly', e: 'NextAnomaly', tab: 'CycleDefect', k: 'ShowKeys', z: 'ColourCycle' };
+const KEYBINDS = { s: 'Save', d: 'Delete', r: 'OpenCause', t: 'OpenType', f: 'Edit', x: 'Move', c: 'GroupMove', q: 'PrevAnomaly', e: 'NextAnomaly', tab: 'CycleDefect', k: 'ShowKeys', z: 'ColourCycle', w: 'ToggleLayer' };
 // display names; PrevAnomaly / NextAnomaly / CycleDefect are ours (no page button)
 const KEY_LABELS = { Edit: 'Fix (Edit)', GroupMove: 'Group Move', PrevAnomaly: 'Previous anomaly (List Check order)', NextAnomaly: 'Next anomaly (List Check order)',
-    CycleDefect: 'Cycle defects on this module', OpenCause: 'Root cause (then number, S)', OpenType: 'Defect type (then number, S)', ShowKeys: 'Show keybinds on screen', ColourCycle: 'Cycle colouring (hold + 1, 2, 3: pick)' };
+    CycleDefect: 'Cycle defects on this module', OpenCause: 'Root cause (then number, S)', OpenType: 'Defect type (then number, S)', ShowKeys: 'Show keybinds on screen', ColourCycle: 'Cycle colouring', ToggleLayer: 'Toggle the last switched map layer' };
 const OWN_ACTIONS = { PrevAnomaly: () => stepAnomaly(-1), NextAnomaly: () => stepAnomaly(1), CycleDefect: () => cycleDefect('Next Defect'),
-    OpenCause: () => W.akOpenList?.('rootCause'), OpenType: () => W.akOpenList?.('defectType'), ShowKeys: () => keyHints(), ColourCycle: () => W.akColourCycle?.() };   // R / T: open the list, then type its number   // display names for page buttons
+    OpenCause: () => W.akOpenList?.('rootCause'), OpenType: () => W.akOpenList?.('defectType'), ShowKeys: () => keyHints(), ColourCycle: () => W.akColourCycle?.(), ToggleLayer: () => W.akLastLayer?.() };   // R / T: open the list, then type its number   // display names for page buttons
 
 // K: show every keybind as a small label on its button / box, all at once (K again, Esc, any click or scroll hides them)
 let keyHintEls = [];
@@ -1011,10 +1011,10 @@ body.anomaly-darkmode .ak-qaw { --qasdot: #000; }
 /* ================= info popup ================= */
 #ak-info { position: fixed; inset: 0; z-index: 1000001; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
 #ak-info .ak-info-card { background: #fff; color: #222; border-radius: 6px; box-shadow: 0 4px 24px rgba(0,0,0,.35);
-  padding: 12px 16px 14px; max-width: 96vw; max-height: 92vh; overflow: auto; font: 13px/1.45 Arial,sans-serif; }
-/* two columns so everything shows at once; one line per row */
-#ak-info .ak-info-cols { display: grid; grid-template-columns: auto auto; column-gap: 32px; align-items: start; }
-#ak-info td { white-space: nowrap; }
+  padding: 12px 16px 14px; max-width: 96vw !important;   /* something else on the page caps .ak-info-card at 520px */ max-height: 92vh; overflow: auto; font: 13px/1.45 Arial,sans-serif; }
+/* three columns so everything shows at once; descriptions wrap inside their column */
+#ak-info .ak-info-cols { display: grid; grid-template-columns: repeat(3, min(380px, 30vw)); column-gap: 28px; align-items: start; }   /* 3 columns; long lines wrap */
+#ak-info td { white-space: normal; }
 #ak-info .ak-info-head { font-weight: 700; font-size: 15px; color: #fff; background: #3498db; margin: -12px -16px 8px; padding: 8px 16px;
   border-radius: 6px 6px 0 0; display: flex; justify-content: space-between; align-items: center; }
 #ak-info .ak-info-x { cursor: pointer; padding: 0 4px; }
@@ -1469,7 +1469,7 @@ function anomalyPanel(){
             const cm = W.akColourMode?.(), ci = head.querySelector('[data-act="colour"] i');   // icon of the current colouring
             if (cm && ci && !ci.classList.contains(cm.icon)) { ci.className = 'fa ' + cm.icon; void ci.offsetWidth; ci.classList.add('ak-iconswap'); }   // restart the short pop-in
             const cb = head.querySelector('[data-act="colour"]'), ct = W.akColourTitle?.();
-            if (cb && ct && cb.title !== ct) cb.title = ct;   // multiline: Z cycle + Z + n per mode
+            if (cb && ct && cb.title !== ct) cb.title = ct;   // multiline: Z cycle + the modes
         }
 
         // ---------- multi-select lists: 1 line, expand on hover toward the screen centre ----------
@@ -2111,12 +2111,15 @@ function imageFloater(){
         const measEls = (timg ? [timg] : []).map(img => { const w = document.createElement('div'); w.className = 'ak-measwrap'; w.innerHTML = '<div class="ak-measbox"></div>'; img.parentElement.appendChild(w); return w.firstChild; });
         function drawMeasure(){
             const s = ti >= 0 ? srcs[ti][1].getAttribute('src') || '' : '', nw = timg?.naturalWidth, nh = timg?.naturalHeight;
-            const sig = [measOn, s, nw, nh].join('|'); if (sig === measSig) return; measSig = sig;
+            const cw = timg?.clientWidth, ch = timg?.clientHeight;   // the image box: the picture is fitted inside it (object-fit: contain)
+            const sig = [measOn, s, nw, nh, cw, ch].join('|'); if (sig === measSig) return; measSig = sig;
             const rec = measOn && s && nw && pageDefects().find(e => e.defect.thermoImagePath === s);
             const m = rec ? thermalBoxes(rec.defect).measure : null;
             for (const d of measEls) {
                 d.style.display = m ? '' : 'none'; if (!m) continue;
-                Object.assign(d.style, { left: (m.cx - m.w / 2) / nw * 100 + '%', top: (m.cy - m.h / 2) / nh * 100 + '%', width: m.w / nw * 100 + '%', height: m.h / nh * 100 + '%' });
+                // picture px -> box px, allowing for the bars contain leaves when the box isn't the picture's shape
+                const k = Math.min(cw / nw, ch / nh), ox = timg.clientLeft + (cw - nw * k) / 2, oy = timg.clientTop + (ch - nh * k) / 2;   // + the 1px border
+                Object.assign(d.style, { left: ox + (m.cx - m.w / 2) * k + 'px', top: oy + (m.cy - m.h / 2) * k + 'px', width: m.w * k + 'px', height: m.h * k + 'px' });
             }
         }
         if (timg) { timg.addEventListener('load', drawMeasure); setInterval(drawMeasure, 300); }
@@ -2602,6 +2605,23 @@ function paneToggles(){
         apply();
     }
     whenReady(() => { if (!akMap || !document.querySelector('.leaflet-control-layers-panel')) return false; draw(); setInterval(draw, 3000); return true; }, 300, 60000);
+    // W: switch the last layer you switched (any box in the Layers list, page's or ours) again. Saved; until you
+    // switch one, it's the first of the page's own layers.
+    const LAST_KEY = 'akLastLayer', layerToast = makeToast('ak-toast-bottom', 1500);
+    const boxKey = cb => cb.dataset.pane ? 'pane:' + cb.dataset.pane : cb.dataset.layerBasename ? 'layer:' + cb.dataset.layerBasename : null;
+    document.addEventListener('change', e => {
+        const cb = e.target; if (!cb.matches?.('.leaflet-control-layers-panel .layers-list input[type=checkbox]')) return;
+        const k = boxKey(cb); if (k) try { localStorage.setItem(LAST_KEY, k); } catch (_) {}
+    }, true);
+    W.akLastLayer = () => {
+        const list = document.querySelector('.leaflet-control-layers-panel .layers-list'); if (!list) return;
+        let k = null; try { k = localStorage.getItem(LAST_KEY); } catch (_) {}
+        const all = [...list.querySelectorAll('input[type=checkbox]')];
+        const cb = all.find(c => boxKey(c) === k) || all.find(c => !c.closest('.ak-panes'));   // default: the page's first layer
+        if (!cb) return;
+        cb.click();   // same as clicking it: the page / our handler does the switching
+        layerToast(`${cb.closest('label')?.textContent.trim() || 'Layer'}: ${cb.checked ? 'on' : 'off'}`);
+    };
 }
 
 // both the anomaly panel and Map tools wide: they're nearly the same height, so the panel is stretched to match exactly
@@ -3926,7 +3946,7 @@ function infoPopup(){
     // ------------------
 
     const label = id => id.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, c => c.toUpperCase());
-    const SPLIT = 3;   // sections 0..2 in the left column (Keybinds, Map, Filters), the rest on the right
+    const COLS = [[0, 3], [3, 5], [5, 8]];   // section ranges per column: Keybinds Map Filters / Appearance Panel / Images List Check Map tools
     // first column: 'fa-xxx' = that button's icon, otherwise keys (split on ' + ')
     const SECTIONS = [
         ['Keybinds (when not typing in a field)', [
@@ -3952,8 +3972,7 @@ function infoPopup(){
         ['Appearance', [
             ['fa-sun-o', 'Light / dark mode'],
             ['fa-long-arrow-right', 'Frame order lines: green = next frame, grey = same frame, blue = group'],
-            ['Z', 'Cycle colouring (panel button shows the current mode)'],
-            ['Z + 1–3', 'Pick a colouring:'],
+            ['Z', 'Cycle colouring (panel button shows the current mode):'],
             ['fa-paint-brush', '1 · Defect type: the page colours (default)'],
             ['fa-leaf', '2 · Root cause: colours spread per site'],
             ['fa-clock-o', '3 · Modification age: red = oldest, cyan = newest, blink = latest'],
@@ -4003,7 +4022,7 @@ function infoPopup(){
         box.innerHTML = `
             <div class="ak-info-card">
                 <div class="ak-info-head">Above.D.Inject: page features <span class="ak-info-x" title="Close (Esc)">✕</span></div>
-                <div class="ak-info-cols">${[SECTIONS.slice(0, SPLIT), SECTIONS.slice(SPLIT)].map(col => `<div>${col.map(([title, rows]) => `
+                <div class="ak-info-cols">${COLS.map(([a, b]) => SECTIONS.slice(a, b)).map(col => `<div>${col.map(([title, rows]) => `
                   <div class="ak-info-block">
                     ${title ? `<div class="ak-info-sec">${title}</div>` : '<div class="ak-info-gap"></div>'}
                     <table>${rows.map(([k, v]) => `
@@ -5324,33 +5343,8 @@ function causeColours(){
     const pickMode = m => { saved = null; setMode(m.id); cycleToast('Colouring: ' + m.name.split(':')[0]); return true; };
     W.akColourCycle = () => pickMode(MODES[(MODES.indexOf(curMode()) + 1) % MODES.length]);
     W.akColourMode = () => curMode();   // panel button: icon + highlighted when not the default
-    // the panel button's tooltip lists every mode with its Z + number
-    W.akColourTitle = () => ['Colouring', 'Z : cycle', ...MODES.map((m, i) => `Z + ${i + 1} : ${m.name.split(':')[0]}`)].join('\n');
-
-    // Z tapped = next mode; Z held + 1..9 = that mode (released without a number = still a tap)
-    let zDown = false, zUsed = false;
-    const typingIn = () => { const a = document.activeElement;
-        return a && ((a.tagName === 'INPUT' && !a.matches('.ak-panel input[type=number]')) || a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'SELECT' && !a.closest('.ak-panel .ak-sel'))); };
-    addEventListener('keydown', e => {
-        if (e.ctrlKey || e.altKey || e.metaKey || typingIn()) return;
-        if (e.code === 'KeyZ') {
-            e.preventDefault(); e.stopImmediatePropagation();
-            if (!e.repeat) { zDown = true; zUsed = false; }
-            return;
-        }
-        if (zDown && /^Digit[1-9]$/.test(e.code)) {               // before the defect-number search sees it
-            e.preventDefault(); e.stopImmediatePropagation();
-            const m = MODES[+e.code.slice(5) - 1];
-            if (m) pickMode(m);
-            zUsed = true;
-        }
-    }, true);
-    addEventListener('keyup', e => {
-        if (e.code !== 'KeyZ' || !zDown) return;
-        zDown = false;
-        if (!zUsed) W.akColourCycle();
-    }, true);
-    addEventListener('blur', () => { zDown = false; });
+    // the panel button's tooltip lists the modes; Z (keybinds) cycles them
+    W.akColourTitle = () => ['Colouring (Z : cycle)', ...MODES.map((m, i) => `${i + 1} : ${m.name.split(':')[0]}`)].join('\n');
     // temporary mode while the R / T list is open, then back to whatever was on
     let saved = null;
     W.akColourTemp = {
