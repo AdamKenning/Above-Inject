@@ -1,4 +1,4 @@
-const VERSION = "4.1.3";
+const VERSION = "4.1.4";
 
 function extra2(){
 // =====================================================================
@@ -238,18 +238,26 @@ function causeName(id){
     return causeNames[id || 0] || 'Cause ' + id;
 }
 // every anomaly on every module: [{ num, zone, src, ll, layer, module, defect }] (a group gives one entry per module)
+// every anomaly on the loaded site. Walking all modules is heavy on big sites (All Zones), and many timers ask for it,
+// so the list is reused for PD_TTL_MS; each entry's centre (ll) is only worked out when something reads it.
+const PD_TTL_MS = 400;
+let pdCache = null, pdAt = 0, pdIdx = null;
 function pageDefects(){
-    const out = [], idx = pageSolarGain()?.modules.dbIndex;
+    const idx = pageSolarGain()?.modules.dbIndex;
+    if (pdCache && idx === pdIdx && performance.now() - pdAt < PD_TTL_MS) return pdCache;
+    const out = [];
     for (const m of Object.values(idx || {})) {
         const p = m.properties, layer = p?.layer;
         if (!p?.defects?.length || !layer?.getBounds) continue;
-        const ll = layer.getBounds().getCenter();
+        let ll;
         for (const d of p.defects)
             out.push({ num: String(d.defectNum ?? ''), zone: String(defectProps(d).zoneId ?? ''),
-                src: d.thermoImagePath || d.rgbImagePath || '', ll, layer, module: m, defect: d });
+                src: d.thermoImagePath || d.rgbImagePath || '', get ll(){ return ll || (ll = layer.getBounds().getCenter()); }, layer, module: m, defect: d });
     }
+    pdCache = out; pdAt = performance.now(); pdIdx = idx;
     return out;
 }
+W.akPageDefectsFresh = () => { pdCache = null; };   // after a save / delete, if something needs it straight away
 // Prev / Next anomaly: step to the previous / next anomaly number in the current zone (stops at the ends) and open it like a
 // click. A group goes to its first module. Not while moving.
 // last focused anomaly, kept after deselecting so Next carries on from there (updated by the panel sync too)
@@ -3598,7 +3606,7 @@ function speedup(){
     const SPLIT_RINGS = 200; // big layers get split into on-screen / off-screen rings
     const MERGE_PANES = ['sgRegisterPane']; // module quads merged into blocks, drawn fill-only ([] = off)
     const CACHE_PANES = ['sgRegisterPane', 'sgTablePane', 'sgTablelinePane', 'akOrderPane']; // on pan: reuse old pixels, draw only the new strip ([] = off)
-    const FAILSAFE_MS = 1000; // if one draw's setup takes longer than this (or throws), fall back to Leaflet until reload
+    const FAILSAFE_MS = 1000; // a draw setup slower than this is logged; one that throws falls back to Leaflet until reload
     // ------------------
 
     const mergePanes = new Set(MERGE_PANES), cachePanes = new Set(CACHE_PANES);
@@ -3689,7 +3697,9 @@ function speedup(){
             catch (err) { disable(this, err); return origDraw.call(this); }
             finally {
                 const took = performance.now() - t0;
-                if (!disabled && took > FAILSAFE_MS) disable(this, `draw setup took ${Math.round(took)} ms`);
+                // slow (huge sites, All Zones): just note it. Only a real error turns the speedup off; turning it off for
+                // being slow made every later pan a full redraw
+                if (!disabled && took > FAILSAFE_MS && !this._akSlowLogged) { this._akSlowLogged = true; console.warn(`[ak] speedup: draw setup took ${Math.round(took)} ms (kept on)`); }
             }
         };
 
