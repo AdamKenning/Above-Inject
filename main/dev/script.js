@@ -1,286 +1,2861 @@
-const VERSION = "3.1.3";
+const VERSION = "4.0.0";
+// =====================================================================
+// Core: shared by every module below
+// =====================================================================
+const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function keybinds(){
-    // Keybind setting
-    const KEYBINDS = {
-        s: { id: "Save",action: "Save"},
-        d: { id: "Delete",action: "Delete"},
-        r: { id: "Reset",action: "Reset"},
-        e: { id: "Edit",action: "Edit"},
-        x: { id: "Move",action: "Move"},
-        c: { id: "GroupMove", action: "GroupMove" }
-    };
-    let searchActive = false;
+// run fn every `every` ms until it returns true (gives up after `timeout`)
+function whenReady(fn, every = 100, timeout = 30000){
+    if (fn()) return;
+    const t = setInterval(() => { if (fn()) clearInterval(t); }, every);
+    setTimeout(() => clearInterval(t), timeout);
+}
 
-    document.addEventListener("keydown", (event) => {
-        if (event.repeat) return;
-        const input = document.querySelector('#findDefectNum input[name="defectNum"]');
-        const active = document.activeElement;
-        if(event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
-        if (input && active === input) {
-            if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                // Submit defect
-                const input2 = document.querySelector('#findDefectNum input[name="defectNum"]');
-                if (!input2) return;
-                const form = input2.closest("form");
-                if (!form) return;
-                const button = form.querySelector('button[type="submit"]');
-                if (button) button.click();
-                else form.requestSubmit?.();
-                searchActive = false;
-                input2.blur();
-                return;
-            }
-            if (["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Tab"].includes(event.key)) return;
-            if (!/^[0-9]$/.test(event.key)) event.preventDefault(); // Allow
-            return;
-        }
-        if(!active || active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable) return;
+// defect type id -> the page's own colour for it (copied from its private table in analystAutoMapV2.js)
+const DEFECT_TYPE_COLOURS = {1:"#9400D3",2:"#6B7280",3:"#1F2937",4:"#DC2626",5:"#EA580C",6:"#F59E0B",7:"#2563EB",8:"#E11D48",9:"#EC4899",
+    10:"#A16207",11:"#0891B2",12:"#84CC16",13:"#9400D3",14:"#7E22CE",15:"#D946EF",16:"#FBBF24",17:"#92400E",18:"#EA580C",19:"#DC2626",
+    20:"#6B7280",21:"#BE123C",22:"#6B7280",23:"#1F2937",24:"#DB2777",25:"#7C3AED",26:"#0891B2",27:"#6B7280",31:"#DC2626",32:"#EA580C",
+    33:"#F59E0B",34:"#2563EB",35:"#E11D48",36:"#7C3AED",37:"#EC4899",38:"#A16207",39:"#2563EB",40:"#0891B2",41:"#0EA5E9",42:"#0284C7",
+    43:"#84CC16",44:"#9CA3AF",45:"#22C55E",46:"#D97706",47:"#4B5563",48:"#EF4444",49:"#003300",50:"#7E22CE",51:"#D946EF",52:"#FBBF24",
+    53:"#f54242",54:"#78350F",55:"#DC2626",56:"#6B7280",57:"#BE123C",58:"#EC4899",59:"#06B6D4",60:"#38BDF8",61:"#84CC16",62:"#9CA3AF",
+    63:"#4ADE80",64:"#F97316",65:"#4B5563",66:"#EF4444",67:"#D97706",68:"#CA8A04",69:"#3B82F6",70:"#4F46E5",71:"#C026D3",72:"#44403C",
+    73:"#166534",74:"#5B21B6",75:"#F59E0B",76:"#DC2626",77:"#BE123C",78:"#991B1B",79:"#7C3AED",80:"#F472B6",81:"#14B8A6",82:"#F59E0B",
+    83:"#5B21B6",84:"#7C3AED",85:"#475569"};
+// page keybinds: key -> id of the page's own button
+const KEYBINDS = { s: 'Save', d: 'Delete', r: 'OpenCause', t: 'OpenType', f: 'Edit', x: 'Move', c: 'GroupMove', q: 'PrevAnomaly', e: 'NextAnomaly', tab: 'CycleDefect', k: 'ShowKeys', z: 'ColourCycle' };
+// display names; PrevAnomaly / NextAnomaly / CycleDefect are ours (no page button)
+const KEY_LABELS = { Edit: 'Fix (Edit)', GroupMove: 'Group Move', PrevAnomaly: 'Previous anomaly (List Check order)', NextAnomaly: 'Next anomaly (List Check order)',
+    CycleDefect: 'Cycle defects on this module', OpenCause: 'Root cause (then number, S)', OpenType: 'Defect type (then number, S)', ShowKeys: 'Show keybinds on screen', ColourCycle: 'Cycle colouring (hold + 1, 2, 3: pick)' };
+const OWN_ACTIONS = { PrevAnomaly: () => stepAnomaly(-1), NextAnomaly: () => stepAnomaly(1), CycleDefect: () => cycleDefect('Next Defect'),
+    OpenCause: () => W.akOpenList?.('rootCause'), OpenType: () => W.akOpenList?.('defectType'), ShowKeys: () => keyHints(), ColourCycle: () => W.akColourCycle?.() };   // R / T: open the list, then type its number   // display names for page buttons
 
-        if (/^[0-9]$/.test(event.key)) {
-            if (!input) return;
-            input.focus();
-            if (!searchActive) {
-                input.value = "";
-                searchActive = true;
-            }
-            input.value += event.key;
-            event.preventDefault();
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            return;
-        }
-
-        const key = event.key.toLowerCase();
-        const bind = KEYBINDS[key];
-        if (!bind) return;
-        const button = document.getElementById(bind.id);
-        if(!button || button.disabled || button.hasAttribute("disabled")) return;
-        event.preventDefault();
-        button.click();
-    });
-
-    document.addEventListener("input", (event) => {
-        const input = document.querySelector('#findDefectNum input[name="defectNum"]');
-        if (!input || event.target !== input) return;
-        const input2 = document.querySelector('#findDefectNum input[name="defectNum"]');
-        if (!input2) return;
-        const cleaned = input2.value.replace(/\D+/g, '');
-        if (cleaned !== input2.value) input2.value = cleaned;
-    });
-
-    // Hover = Keybinds
-    function updateTooltips() {
-        Object.entries(KEYBINDS).forEach(([key, bind]) => {
-            const button = document.getElementById(bind.id);
-            if (!button) return;
-            button.title = `${key.toUpperCase()} : ${bind.action}`;
-        });
+// K: show every keybind as a small label on its button / box, all at once (K again, Esc, any click or scroll hides them)
+let keyHintEls = [];
+function keyHints(){
+    if (keyHintEls.length) return hideKeyHints();
+    const q = s => document.querySelector(s);
+    const targets = [
+        ...[...document.querySelectorAll('.ak-panel [data-btn]')].map(b => [b, keyFor(b.dataset.btn)]),
+        [q('.ak-panel .ak-counter'), 'Tab'],
+        [q('.ak-panel select[data-k="defectType"]'), 'T'],
+        [q('.ak-panel select[data-k="rootCause"]'), 'R'],
+        [q('.ak-panel [data-act="block"]'), 'B'],
+        [q('.ak-panel [data-act="colour"]'), 'Z'],
+        [q('.ak-panel [data-act="info"]'), 'I'],
+        [q('.ak-panel [data-act="keys"]'), 'K'],
+        [q('.ak-imgs [data-act="fit"]'), 'A'],
+        [q('#findDefectNum input[name="defectNum"]'), '0–9'],
+        // images: the zoom keys, centred on each image (their tooltips are off: the mouse sits on them while zooming)
+        ...[...document.querySelectorAll('.ak-imgs .ak-izoom')].map(z => [z, 'Shift : zoom in under the mouse\nShift + mouse wheel : change zoom level', 'center']),
+    ];
+    for (const [el, key, at] of targets) {
+        if (!el || !key || !el.offsetParent) continue;
+        const r = el.getBoundingClientRect(), h = document.createElement('div');
+        h.className = 'ak-keyhint' + (at === 'center' ? ' ak-keyhint-c' : '');
+        h.textContent = key;
+        Object.assign(h.style, at === 'center'
+            ? { left: (r.left + r.width / 2) + 'px', top: (r.top + r.height / 2) + 'px' }
+            : { left: r.right + 'px', top: r.top + 'px' });
+        document.body.appendChild(h);
+        keyHintEls.push(h);
     }
-    updateTooltips();
-    //new MutationObserver(updateTooltips).observe(document.body, {childList: true, subtree: true});
+    setTimeout(() => {   // next interaction hides them
+        addEventListener('mousedown', hideKeyHints, { once: true, capture: true });
+        addEventListener('wheel', hideKeyHints, { once: true, capture: true });
+    }, 0);
+}
+function hideKeyHints(){ keyHintEls.forEach(h => h.remove()); keyHintEls = []; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && keyHintEls.length) { e.preventDefault(); hideKeyHints(); } }, true);
+const keyFor = id => { const k = Object.keys(KEYBINDS).find(k => KEYBINDS[k] === id) || ''; return k === 'tab' ? 'Tab' : id === 'Reset' ? 'Esc' : k.toUpperCase(); };   // Esc = Reset (keybinds())
+
+// Prev / Next cycle through a module's defects: at the end, wrap round to the other end
+const pageBtn = id => document.querySelector(`[id="${id}"]`);
+function cycleDefect(id){
+    const btn = pageBtn(id), other = pageBtn(id === 'Next Defect' ? 'Previous Defect' : 'Next Defect');
+    if (!btn) return false;
+    if (!btn.disabled) { btn.click(); return true; }
+    if (!other || other.disabled) return false;                         // single defect, or move mode
+    for (let i = 0; i < 100 && !other.disabled; i++) other.click();     // walk to the other end
+    return true;
+}
+const cycleDisabled = () => { const a = pageBtn('Previous Defect'), b = pageBtn('Next Defect'); return !a || !b || (a.disabled && b.disabled); };
+
+// ---- the Leaflet map instance (captured once, shared) ----
+let akMap = null;
+const mapWaiters = [];
+function setMap(m){
+    if (akMap || !m) return;
+    akMap = m; W.__akMap = m;
+    mapWaiters.splice(0).forEach(fn => fn(m));
+}
+const onMap = fn => (akMap ? fn(akMap) : mapWaiters.push(fn));
+async function getMap(){
+    if (!akMap) { W.dispatchEvent(new Event('resize')); await sleep(150); } // makes Leaflet call getSize
+    if (!akMap) throw new Error('map not found');
+    return akMap;
+}
+whenReady(() => {
+    const L = W.L;
+    if (!L || !L.Map) return false;
+    if (L.Map.prototype._akCore) return true;
+    L.Map.prototype._akCore = true;
+    const origGetSize = L.Map.prototype.getSize;
+    L.Map.prototype.getSize = function(){ setMap(this); return origGetSize.call(this); };
+    setTimeout(() => W.dispatchEvent(new Event('resize')), 0); // if the map already exists, make it call getSize now
+    return true;
+});
+
+// ---- geometry (layer px) ----
+const ringPx = layer => layer.getLatLngs().flat(3).map(ll => akMap.latLngToLayerPoint(ll));
+function pointInRing(p, ring){
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[i], b = ring[j];
+        if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+}
+
+// ---- toasts: makeToast(class, ms) -> show(msg, background?) ----
+// one quick spin of a button's icon: "that just happened" (cache reload, block move start / undo)
+// the windows' layout changed (moved, switched layout, shown / hidden, resized, browser resized): spin the magnet once,
+// a reminder that its drone spot may want re-placing. Several changes close together = one spin.
+let magnetTimer = null;
+function magnetNudge(){
+    clearTimeout(magnetTimer);
+    magnetTimer = setTimeout(() => akSpin(document.getElementById('flyByTrack')), 350);
+}
+addEventListener('resize', magnetNudge);
+document.addEventListener('click', e => {   // layout / show-hide buttons on any of the windows
+    if (e.target.closest?.('.ak-panel [data-act="layout"], .ak-panel [data-act="images"], .ak-panel [data-act="tools"], .ak-panel [data-act="qa"], .ak-imgs [data-act="layout"], .ak-tools [data-act="layout"]')) magnetNudge();
+}, true);
+function akSpin(btn){
+    const i = btn?.querySelector('i') || btn;
+    if (!i) return;
+    i.classList.remove('ak-spin'); void i.offsetWidth; i.classList.add('ak-spin');
+    i.addEventListener('animationend', () => i.classList.remove('ak-spin'), { once: true });
+}
+function makeToast(cls, ms){
+    let el = null, timer = null;
+    return (msg, bg) => {
+        if (!el) { el = document.createElement('div'); el.className = 'ak-toast ' + cls; document.body.appendChild(el); }
+        el.textContent = msg;
+        el.style.background = bg || '';
+        el.classList.add('show');
+        clearTimeout(timer);
+        timer = setTimeout(() => el.classList.remove('show'), ms);
+    };
+}
+
+// ---- frame number from image file names ----
+// File name split into blocks on any non-letter/digit (space - _ . etc). The rule is "the Nth all-digit block",
+// saved per survey (akFrameRule:<surveyId>). Default: first 4-digit block.  W.akFrame.of(src) -> '0069'
+const FRAME = (() => {
+    const survey = new URLSearchParams(location.search).get('surveyId') || location.pathname;
+    const KEY = 'akFrameRule:' + survey;
+    const listeners = [];
+    function blocks(src){ // [{ t: text, num: index among numeric blocks, or -1 }]
+        if (!src || src.startsWith('data:')) return [];
+        let file = src.split('?')[0].split('/').pop();
+        try { file = decodeURIComponent(file); } catch (_) {}
+        let n = 0;
+        return file.replace(/\.[a-z0-9]+$/i, '').split(/[^A-Za-z0-9]+/).filter(Boolean)
+            .map(t => ({ t, num: /^\d+$/.test(t) ? n++ : -1 }));
+    }
+    // rule: null = auto (database if it looks right), 'db' = database no matter what (user said so), number = file-name block
+    const rule = () => { const s = localStorage.getItem(KEY); if (s === 'db') return 'db'; const v = parseInt(s, 10); return Number.isFinite(v) ? v : null; };
+    const defaultIdx = bs => { const b = bs.find(b => b.num >= 0 && b.t.length === 4); return b ? b.num : null; };
+    const indexFor = bs => { const r = rule(); return typeof r === 'number' ? r : defaultIdx(bs); };
+    function of(src){
+        const bs = blocks(src), i = indexFor(bs);
+        return i === null ? '' : (bs.find(b => b.num === i)?.t || '');
+    }
+    function set(i){ // null = back to auto, 'db' = use the database, number = file-name block
+        if (i === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(i));
+        listeners.forEach(f => f());
+    }
+    return { survey, blocks, of, rule, set, defaultIdx, indexFor, onChange: f => listeners.push(f) };
+})();
+W.akFrame = FRAME;
+
+// ---- the page's own anomaly data (no clicking) ----
+// The page's solarGain object is private, but every anomaly layer's click listener is bound to it. Its modules.dbIndex
+// holds every module; modules with anomalies carry properties.defects[] ({ defectNum, thermoImagePath, rgbImagePath,
+// properties: '{"zoneId":..}', ... }) and properties.layer (the drawn polygon).
+function pageSolarGain(){
+    if (!akMap) return null;
+    for (const l of Object.values(akMap._layers))
+        for (const h of l._events?.click || []) if (h.ctx?.modules?.dbIndex) return h.ctx;
+    return null;
+}
+// a defect's properties JSON, parsed once per record (re-parsed only if the page replaces the string, e.g. after a save)
+const propsCache = new WeakMap();
+function defectProps(d){
+    const raw = d?.properties;
+    if (!raw) return {};
+    if (typeof raw !== 'string') return raw;
+    const c = propsCache.get(d);
+    if (c && c.raw === raw) return c.p;
+    let p = {};
+    try { p = JSON.parse(raw) || {}; } catch (_) {}
+    propsCache.set(d, { raw, p });
+    return p;
+}
+// frame of a defect, by the survey's frame rule (FRAME.rule):
+//   block chosen  -> that file-name block
+//   'db'          -> the database frameIndex, whatever it is (the user chose it)
+//   auto          -> the database frameIndex only if the database looks right, else unknown (null = "Frame ?")
+const dbFrameRaw = d => { const p = defectProps(d); return String(p.frameIndex ?? p.flyby?.FrameIndex ?? '').trim(); };
+let dbCheck = { at: 0, ok: false };
+function dbFramesTrusted(){   // all present, whole numbers >= 0, and not all the same (e.g. every one -1 / 0 / 1)
+    if (Date.now() - dbCheck.at < 5000) return dbCheck.ok;
+    const vals = pageDefects().map(e => dbFrameRaw(e.defect));
+    const ok = vals.length > 0 && vals.every(v => /^\d+$/.test(v)) && (vals.length <= 3 || new Set(vals.map(Number)).size > 1);
+    dbCheck = { at: Date.now(), ok };
+    return ok;
+}
+function defectFrame(d){
+    const r = FRAME.rule();
+    if (typeof r === 'number') { const g = parseInt(FRAME.of(d.thermoImagePath || d.rgbImagePath || ''), 10); return Number.isFinite(g) ? g : null; }
+    const raw = dbFrameRaw(d), f = parseInt(raw, 10);
+    if (r === 'db') return Number.isFinite(f) ? f : null;
+    return dbFramesTrusted() && /^\d+$/.test(raw) ? f : null;
+}
+const frameUnknown = () => FRAME.rule() === null && !dbFramesTrusted();   // nothing usable until the user picks
+// root cause id -> name (causes are per defect type, so the same name appears under several ids)
+let causeNames = null;
+function causeName(id){
+    if (!causeNames) {
+        const list = pageSolarGain()?.rootCauses || W.rootCauses;
+        if (!list) return id ? 'Cause ' + id : 'Unknown';
+        causeNames = { 0: 'Unknown' };
+        list.forEach(c => { causeNames[c.rootCauseId] = c.rootCause; });
+    }
+    return causeNames[id || 0] || 'Cause ' + id;
+}
+// every anomaly on every module: [{ num, zone, src, ll, layer, module, defect }] (a group gives one entry per module)
+function pageDefects(){
+    const out = [], idx = pageSolarGain()?.modules.dbIndex;
+    for (const m of Object.values(idx || {})) {
+        const p = m.properties, layer = p?.layer;
+        if (!p?.defects?.length || !layer?.getBounds) continue;
+        const ll = layer.getBounds().getCenter();
+        for (const d of p.defects)
+            out.push({ num: String(d.defectNum ?? ''), zone: String(defectProps(d).zoneId ?? ''),
+                src: d.thermoImagePath || d.rgbImagePath || '', ll, layer, module: m, defect: d });
+    }
+    return out;
+}
+// Prev / Next anomaly: step to the previous / next anomaly number in the current zone (stops at the ends) and open it like a
+// click. A group goes to its first module. Not while moving.
+// last focused anomaly, kept after deselecting so Next carries on from there (updated by the panel sync too)
+let lastFocus = null, saveSnap = null;   // saveSnap: defectId -> modified/created time when lastFocus was set
+const savedStamp = d => String(d.modifiedDate || d.createdDate || '');
+function setLastFocus(d){
+    if (d === lastFocus) return;
+    lastFocus = d;
+    saveSnap = new Map(pageDefects().map(e => [e.defect.defectId, savedStamp(e.defect)]));
+}
+function rememberFocus(){
+    const form = pageSolarGain()?.anomalyForm, d = form?.highlightedDefect && form.defects?.[form.defectIndex];
+    if (d) setLastFocus(d);
+    return d || null;
+}
+// anomaly saved (new, or edited) since lastFocus was set: the page only shows it for a moment after saving,
+// so it's found by comparing save stamps instead. Newest one wins.
+function savedSinceFocus(){
+    if (!saveSnap) return null;
+    let best = null;
+    for (const e of pageDefects()) {
+        const d = e.defect, s = savedStamp(d);
+        if (saveSnap.get(d.defectId) === s) continue;
+        if (!best || s > savedStamp(best) || (s === savedStamp(best) && +d.defectId > +best.defectId)) best = d;
+    }
+    return best;
+}
+// the Q / E order around an anomaly: one entry per anomaly number in its zone (first module of a group), following
+// the filters when any are set. { first: Map(num -> pageDefects entry), nums: ascending numbers }
+function qeOrder(cur){
+    const zone = cur ? String(defectProps(cur).zoneId ?? '') : (document.getElementById('zoneId')?.textContent || '').trim();
+    const filtered = !!W.akFilter?.active();
+    const first = firstByNum(pageDefects().filter(e => !(zone && e.zone && e.zone !== zone) && (!filtered || W.akFilter.match(e.defect))));   // filters set: only matching anomalies
+    return { first, nums: [...first.keys()].sort((a, b) => a - b) };
+}
+// anomaly number -> its first module (lowest sub-ref)
+function firstByNum(list){
+    const first = new Map();
+    for (const e of list) {
+        const n = +e.num; if (!Number.isFinite(n)) continue;
+        const b = first.get(n);
+        if (!b || (+e.defect.defectNumSubRef || 0) < (+b.defect.defectNumSubRef || 0)) first.set(n, e);
+    }
+    return first;
+}
+// the signed-in user's id: from the page (globals / inline scripts) if it says, else learned from your own saves
+// (an anomaly saved this session carries your id as its modifiedBy / createdBy). Kept in localStorage.
+let meCache = null;
+function meId(){
+    if (meCache) return meCache;
+    const cand = [W.userId, W.currentUserId, W.currentUser?.id, W.currentUser?.userId, W.user?.id, W.user?.userId, pageSolarGain()?.userId, pageSolarGain()?.user?.id];
+    let id = cand.find(x => x != null && /^\d+$/.test(String(x)));
+    if (!id) for (const s of document.querySelectorAll('script:not([src])')) {
+        const m = s.textContent.match(/(?:current_?user_?id|user_?id|userid)["']?\s*[:=]\s*["']?(\d+)/i);
+        if (m) { id = m[1]; break; }
+    }
+    if (!id) { const s = savedSinceFocus(); if (s) id = s.modifiedBy || s.createdBy; }
+    if (id) { meCache = String(id); try { localStorage.setItem('akMeId', meCache); } catch (_) {} return meCache; }
+    try { return localStorage.getItem('akMeId'); } catch (_) { return null; }
+}
+// thermal-image boxes (FlyBy MeasureConfig shapes: [id, flag, kind, x1,y1, x2,y2, x3,y3, x4,y4]):
+//   kind 3 = normal box (module sized), kind 0 = reference box (about half size, on a healthy module next to it),
+//   kind 2 = measure box (smallest, inside the normal box; only there once used)
+function thermalBoxes(d){
+    const fb = defectProps(d)?.flyby; if (!fb) return { regular: [], ref: null };
+    const parse = x => { if (typeof x !== 'string') return x; try { return JSON.parse(x); } catch (_) { return null; } };
+    const lc = parse(fb.LayoutConfig) || {};
+    const mc = parse(lc.MeasureConfig ?? lc['MeasureConfig.shapes'] ?? fb.MeasureConfig) || {};
+    const shapes = parse(Array.isArray(mc) ? mc : (mc.shapes ?? lc['MeasureConfig.shapes'])) || [];
+    const geom = s => {
+        const xs = [s[3], s[5], s[7], s[9]].map(Number), ys = [s[4], s[6], s[8], s[10]].map(Number);
+        if (![...xs, ...ys].every(Number.isFinite)) return null;
+        const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+        return w > 0 && h > 0 ? { w, h, area: w * h, cx: x0 + w / 2, cy: y0 + h / 2 } : null;
+    };
+    const all = kind => (Array.isArray(shapes) ? shapes : []).filter(x => Array.isArray(x) && String(x[2]) === kind).map(geom).filter(Boolean);
+    const regular = all('3');   // kind 0 = ref, 2 = measure (unused), 3 = regular
+    const any = (Array.isArray(shapes) ? shapes : []).filter(x => Array.isArray(x)).map(geom).filter(Boolean);   // every box, any kind
+    return { regular, ref: all('0')[0] || null, measure: all('2')[0] || null, any };   // any (incl. measure) = A zoom area
+}
+// thermal frame size from the drone in the file name (box coordinates are in original-frame pixels)
+function frameSize(d){
+    const p = defectProps(d), s = String(p?.flyby?.SeqFile || p?.seqFileName || '');
+    return /H30T/i.test(s) ? { w: 1280, h: 1024 } : { w: 640, h: 512 };   // M3T / H20T / XT2: 640 x 512
+}
+// box geometry (thermal px): ref box centre; every regular box centre; the regular centre nearest the ref (RefDist);
+// the regular boxes' average centre; the image centre, and its distance to that average (SnipDist).
+// size: image size if known, else from the drone. Each part is null if its boxes are missing.
+function snipGeom(d, size){
+    const tb = thermalBoxes(d), r = tb.ref, g = tb.regular || [];
+    const fs = size || frameSize(d), centre = { x: fs.w / 2, y: fs.h / 2 };
+    const ref = r ? { x: r.cx, y: r.cy } : null, regs = g.map(b => ({ x: b.cx, y: b.cy }));
+    const reg = regs.length ? { x: regs.reduce((s, p) => s + p.x, 0) / regs.length, y: regs.reduce((s, p) => s + p.y, 0) / regs.length } : null;
+    let near = null, refDist = null;
+    if (ref) for (const p of regs) { const dd = Math.hypot(p.x - ref.x, p.y - ref.y); if (refDist === null || dd < refDist) { refDist = dd; near = p; } }
+    return { ref, regs, near, refDist, reg, centre, size: fs, dist: reg ? Math.hypot(reg.x - centre.x, reg.y - centre.y) : null };
+}
+// Q / E order = the List Check's column order, open or not (sorting, errors only, hidden columns, filters:
+// filtered-out anomalies are skipped whether the list hides or dims them). Number order only if the list isn't there.
+function qeSeq(cur){
+    const lo = W.akQA?.order?.();
+    if (!lo) return { ...qeOrder(cur), listed: false };
+    const first = firstByNum(pageDefects());
+    return { first, nums: lo.map(Number).filter(n => first.has(n)), listed: true };
+}
+// the next / previous `count` anomalies Q / E would reach from the one in focus (or the last one)
+function qeNeighbours(count){
+    const cur = rememberFocus() || lastFocus;
+    if (!cur) return [];
+    const { first, nums, listed } = qeSeq(cur), c = +cur.defectNum;
+    let after, before;
+    if (listed) { const i = nums.indexOf(c); if (i < 0) return []; after = nums.slice(i + 1, i + 1 + count); before = nums.slice(Math.max(0, i - count), i); }
+    else { after = nums.filter(x => x > c).slice(0, count); before = nums.filter(x => x < c).slice(-count); }
+    return [...after, ...before.reverse()].map(n => first.get(n));   // nearest first
+}
+function stepAnomaly(dir){
+    const sg = pageSolarGain(), form = sg?.anomalyForm;
+    if (!form || /move/i.test(form.mode || '')) return false;
+    const focused = rememberFocus();
+    // nothing in focus: first press goes back to where you were (the anomaly you last saved, else the last focused one)
+    if (!focused) {
+        const back = savedSinceFocus() || lastFocus;
+        const e = back && pageDefects().find(x => x.defect.defectId === back.defectId)
+            || back && pageDefects().find(x => x.num === String(back.defectNum));
+        if (e) { openAnomaly(form, e); return true; }
+    }
+    const cur = focused || lastFocus;
+    const { first, nums, listed } = qeSeq(cur);
+    if (!nums.length) return false;
+    const c = cur ? +cur.defectNum : null, i = c === null ? -1 : nums.indexOf(c);
+    let n;   // no wrap: at the first / last anomaly, stay put
+    if (listed && c !== null && i < 0) {   // current one filtered out: from where it would sit, the nearest listed one that way
+        const all = (W.akQA.orderAll?.() || []).map(Number), set = new Set(nums);
+        for (let k = all.indexOf(c) + dir; k >= 0 && k < all.length; k += dir) if (set.has(all[k])) { n = all[k]; break; }
+        if (all.indexOf(c) < 0) n = dir > 0 ? nums[0] : nums[nums.length - 1];
+    }
+    else if (c === null) n = dir > 0 ? nums[0] : nums[nums.length - 1];
+    else if (listed) n = nums[i + dir];
+    else if (dir > 0) n = nums.find(x => x > c);
+    else n = [...nums].reverse().find(x => x < c);
+    if (n === undefined) return false;
+    openAnomaly(form, first.get(n));
+    return true;
+}
+// open a pageDefects() entry like a click, and put it where the magnet spot is (screen centre if none is set)
+function openAnomaly(form, t){
+    const idx = t.module.properties.defects.indexOf(t.defect);
+    form.clickDefect(t.module, Math.max(0, idx));
+    setLastFocus(t.defect);
+    try { W.akQASync?.(); } catch (_) {}   // List Check follows at once
+    if (akMap) {
+        const a = W.akAnchor?.() || { x: 0, y: 0 }, z = akMap.getZoom();
+        akMap.panTo(akMap.unproject(akMap.project(t.ll, z).subtract([a.x, a.y]), z), { duration: 0.2 });
+    }
+}
+
+W.akPage = { solarGain: pageSolarGain, defects: pageDefects, props: defectProps, frame: defectFrame };   // console: akPage.defects()
+
+// ---- icons (block move markers + cursors) ----
+const RED = '#dc2626', GREEN = '#16a34a';
+const svgCursor = (body, hx, hy) =>
+    `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'>${body}</svg>`)}") ${hx} ${hy}, crosshair`;
+const anchorSvg = col => `<g fill='none' stroke='${col}' stroke-width='2.4' stroke-linecap='round'><circle cx='14' cy='5' r='2.6'/><line x1='14' y1='7.6' x2='14' y2='24'/><line x1='9' y1='11' x2='19' y2='11'/><path d='M5 17 Q6 24 14 24 Q22 24 23 17'/></g>`;
+const ICON = {
+    anchor: anchorSvg(RED),
+    anchorGreen: anchorSvg(GREEN),
+    dot: `<circle cx='14' cy='14' r='6' fill='${GREEN}' stroke='#fff' stroke-width='1.5'/>`,
+    x: `<g stroke='${RED}' stroke-width='3.2' stroke-linecap='round'><line x1='7' y1='7' x2='21' y2='21'/><line x1='21' y1='7' x2='7' y2='21'/></g>`,
+    xFaint: `<g stroke='${RED}' stroke-opacity='.55' stroke-width='2.6' stroke-linecap='round'><line x1='8' y1='8' x2='20' y2='20'/><line x1='20' y1='8' x2='8' y2='20'/></g>`,
+    bad: `<circle cx='14' cy='14' r='6' fill='#f59e0b'/>`,
+};
+
+
+// =====================================================================
+// All CSS
+// =====================================================================
+function css(){
+    const style = document.createElement('style');
+    style.textContent = AK_CSS + `
+/* block move cursors: built from the icons at run time, so they stay here */
+.ak-block-anchor, .ak-block-anchor * { cursor: ${svgCursor(ICON.anchor, 14, 14)} !important; }
+.ak-block-extent, .ak-block-extent * { cursor: ${svgCursor(ICON.x, 14, 14)} !important; }
+.ak-block-dest, .ak-block-dest * { cursor: ${svgCursor(ICON.anchorGreen, 14, 14)} !important; }
+`;
+    document.head.appendChild(style);
+}
+css();
+
+
+// =====================================================================
+// Keybinds: page buttons (KEYBINDS) + type digits to search a defect number
+// =====================================================================
+function keybinds(){
+    const searchInput = () => document.querySelector('#findDefectNum input[name="defectNum"]');
+    const isTyping = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+    let searching = false;
+
+    function submitSearch(input){
+        const form = input.closest('form');
+        if (!form) return;
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) btn.click(); else form.requestSubmit?.();
+        searching = false;
+        input.blur();
+    }
+
+    document.addEventListener('keydown', e => {
+        // held keys only repeat for Q / E (keep stepping through anomalies)
+        if ((e.repeat && !/^[qe]$/i.test(e.key)) || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+        const input = searchInput(), active = document.activeElement;
+
+        if (input && active === input) {                       // typing in the search box: digits only
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); submitSearch(input); }
+            else if (e.key.length === 1 && !/[0-9]/.test(e.key)) e.preventDefault();
+            return;
+        }
+        // panel lists (type / root cause / QA) don't swallow letter keys: those still go to the keybinds (S = save etc.)
+        // panel number boxes (peak / ref / Ec): letters still reach the keybinds (S saves straight from the box)
+        const numBox = active?.matches?.('.ak-panel input[type=number]');
+        if (numBox && !/^[a-z]$/i.test(e.key)) return;
+        if (!active || (isTyping(active) && !numBox && !active.closest?.('.ak-panel .ak-sel'))) return;
+
+        if (/^[0-9]$/.test(e.key)) {                            // a digit anywhere starts a search
+            if (!input) return;
+            e.preventDefault();
+            input.focus();
+            if (!searching) { input.value = ''; searching = true; }
+            input.value += e.key;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
+
+        let id = KEYBINDS[e.key.toLowerCase()];
+        // Esc = Reset, only with a defect selected and nothing else using Esc (help, frame picker, block move, magnet placing)
+        if (e.key === 'Escape') {
+            const helpOpen = document.getElementById('ak-info')?.style.display === 'flex';
+            if (e.defaultPrevented || helpOpen || document.querySelector('.ak-fpick') || !pageSolarGain()?.anomalyForm?.highlightedDefect) return;
+            id = 'Reset';
+        }
+        if (id) {   // flash the matching panel button so the key press is visible, even if it does nothing
+            const pb = document.querySelector(id === 'CycleDefect' ? '.ak-panel .ak-counter' : `.ak-panel [data-btn="${id}"]`);
+            if (pb) { pb.classList.add('ak-press'); clearTimeout(pb._akPress); pb._akPress = setTimeout(() => pb.classList.remove('ak-press'), 150); }
+        }
+        if (OWN_ACTIONS[id]) { e.preventDefault(); OWN_ACTIONS[id](); return; }
+        const btn = document.getElementById(id);
+        if (!btn || btn.disabled) return;
+        e.preventDefault();
+        btn.click();
+        if (id === 'Save' || id === 'Reset') { W.akCloseList?.(); document.activeElement?.closest?.('.ak-sel')?.querySelector('select')?.blur(); }   // done with the R / T list
+    });
+
+    document.addEventListener('input', e => {                   // strip pasted non-digits
+        const input = searchInput();
+        if (e.target !== input) return;
+        const v = input.value.replace(/\D+/g, '');
+        if (v !== input.value) input.value = v;
+    });
 }
 keybinds();
 
-function ui(){
-    const panel = document.querySelector('.leaflet-control-anomalyForm');
 
-    const form = panel.querySelector('form');
-    const imageSection = form.querySelector('.image-section');
+// =====================================================================
+// Anomaly panel: own UI, mirrors the page's (hidden) anomaly form both ways
+// =====================================================================
+function anomalyPanel(){
+    // ---- settings ----
+    const SYNC_MS = 120;          // how often the panel re-reads the hidden original form
+    const EDGE_MARGIN = 8;        // px the panel always keeps from the window edges
+    const TOP_OFFSET = 'auto';    // 'auto' = stay below #navigation, or a number of px e.g. 60
+    // (sizes are in css())
+    // ------------------
 
-    const horizontalWrapper = document.createElement('div');
-    horizontalWrapper.className = 'horizontal-wrapper';
+    // [original button id, label, icon, bootstrap class]
+    const BTNS = [
+        ['Save', 'Save', 'fa-save', 'btn-success'],
+        ['Reset', 'Reset', 'fa-refresh', 'btn-warning'],
+        ['Edit', 'Fix', 'fa-edit', 'btn-primary'],
+        ['Move', 'Move', 'fa-arrows', 'btn-info'],
+        ['GroupMove', 'Group', 'fa-external-link', 'btn-info'],
+        ['Delete', 'Delete', 'fa-trash', 'btn-danger'],
+        ['PrevAnomaly', 'Prev', '◁', 'btn-default'],    // ours: previous anomaly number in the zone
+        ['NextAnomaly', 'Next', '▷', 'btn-default'],
+        ['Add New Defect', 'New', 'fa-plus', 'btn-default'],
+    ];
 
-    const leftPane = document.createElement('div');
-    leftPane.className = 'left-pane';
+    // two-way fields: panel key -> original form selector
+    const FIELDS = {
+        peak: '[name="peakTemp"]', ref: '[name="refTemp"]', ec: '[name="ec"]',
+        defectType: '[name="defectTypeId"], [name="defectTypeId[]"]', rootCause: '[name="rootCauseId"]',
+        zoneCheck: '[name="applyToZone"]', qaStatus: '[name="qaStatus"]', qaNote: '[name="qaNote"]',
+    };
 
-    const thermalPane = document.createElement('div');
-    thermalPane.className = 'thermal-pane';
+    const HTML = `
+<div class="ak-panel">
+  <div class="ak-head">
+    <span class="ak-title" data-k="title"></span>
+    <span class="ak-pub" data-k="published" title="Published to client">Pub</span>
+    <!-- GB: feature toggles (own row in vertical layout) -->
+    <div class="ak-gb">
+      <button type="button" data-act="dark" title="Dark mode"><i class="fa fa-sun-o"></i></button>
+      <button type="button" data-act="block" title="Block move (B)"><i class="fa fa-th"></i></button>
+      <button type="button" data-act="images" title="Image window"><i class="fa fa-eye"></i></button>
+      <button type="button" data-act="order" title="Frame order lines"><i class="fa fa-long-arrow-right"></i></button>
+      <button type="button" data-act="colour" title="Colouring: click / Z to cycle (defect type > root cause > modification age)"><i class="fa fa-paint-brush"></i></button>
+      <button type="button" data-act="tools" title="Map tools window"><i class="fa fa-wrench"></i></button>
+      <button type="button" data-act="qa" title="List Check window"><i class="fa fa-check"></i></button>
+    </div>
+    <!-- GT: core, always on the title line, right-aligned -->
+    <div class="ak-gt">
+      <button type="button" data-act="info" title="Info (I)"><i class="fa fa-info"></i></button>
+      <button type="button" data-act="keys" title="Show keybinds on screen (K)"><i class="fa fa-keyboard-o"></i></button>
+      <button type="button" data-act="layout" title="Wide / narrow layout"><i class="fa fa-exchange"></i></button>
+    </div>
+  </div>
+  <div class="ak-body">
+    <div class="ak-status"><span data-k="zone"></span><span data-k="mods"></span><span data-k="group"></span></div>
+    <div class="ak-temps" data-k="temps">
+      <label>P <input type="number" data-k="peak" placeholder="Peak"></label>
+      <label>R <input type="number" data-k="ref" placeholder="Ref"></label>
+      <label>Δ <span class="ak-grad" data-k="gradient"></span></label>
+      <label>Ec <input type="number" data-k="ec" placeholder="Ec"></label>
+    </div>
+    <div class="ak-defect">
+      <label class="ak-zoneapply" data-k="zoneGroup"><input type="checkbox" data-k="zoneCheck"><span data-k="zoneText"></span></label>
+      <div class="ak-sel"><select data-k="defectType" title="T : Defect type"></select></div>
+      <div class="ak-sel"><select data-k="rootCause" title="R : Root cause"></select></div>
+    </div>
+    <div class="ak-qa">
+      <div class="ak-sel"><select data-k="qaStatus" title="QA status"></select></div>
+      <textarea data-k="qaNote" rows="1" maxlength="255" placeholder="QA note (optional)"></textarea>
+    </div>
+    <div class="ak-actions">
+      ${BTNS.map(([id, label, icon, cls]) => {
+        const key = keyFor(id);
+        return (id === 'Add New Defect' ? '<button type="button" class="btn btn-default ak-counter" data-k="counter" title="Tab : cycle through this module\'s defects"></button>' : '') +
+            `<button type="button" class="btn ${cls}" data-btn="${id}" title="${key ? key + ' : ' : ''}${KEY_LABELS[id] || id}">${icon.startsWith("fa-") ? `<i class="fa fa-fw ${icon}"></i>` : `<span class="ak-glyph">${icon}</span>`}<span class="ak-blabel"> ${label}</span></button>`;
+      }).join('')}
+    </div>
+  </div>
+</div>`;
 
-    const rgbPane = document.createElement('div');
-    rgbPane.className = 'rgb-pane';
+    function start(){
+        const orig = document.querySelector('.leaflet-control-anomalyForm');
+        if (!orig?.querySelector('form')) return false;
+        if (document.querySelector('.ak-panel')) return true;
 
-    const bottomPane = document.createElement('div');
-    bottomPane.className = 'bottom-pane';
+        document.body.insertAdjacentHTML('beforeend', HTML);
+        const panel = document.body.lastElementChild;
+        const E = {};
+        panel.querySelectorAll('[data-k]').forEach(el => E[el.dataset.k] = el);
 
-    const group = document.querySelector('.group-size-count');
-    if (group) group.childNodes[0].textContent = 'Group Size: ';
-    const mods = document.querySelector('.selected-modules-count');
-    if (mods) mods.childNodes[0].textContent = 'Mod Count: ';
+        const q = s => orig.querySelector(s);
+        const S = {};
+        for (const k in FIELDS) S[k] = q(FIELDS[k]);
+        ['peak', 'ref', 'ec'].forEach(k => S[k] && ['min', 'max', 'step'].forEach(a => E[k].setAttribute(a, S[k].getAttribute(a))));
 
-    const counterGroup = document.querySelector('.selected-modules-count');
-    counterGroup.parentNode.appendChild(document.querySelector('.zone-display'));
-    counterGroup.parentNode.appendChild(document.querySelector('.group-size-count'));
+        // ---------- helpers ----------
+        const shown = el => !!el && el.style.display !== 'none';
+        const fire = (el, t) => el.dispatchEvent(new Event(t, { bubbles: true }));
+        const count = sel => { const w = q(sel), n = w?.querySelector('em')?.textContent.trim(); return shown(w) && n && n !== '0' ? n : ''; };
+        const fitNote = () => { // grow the QA note up to its CSS max-height
+            const t = E.qaNote;
+            if (!panel.classList.contains('ak-h') && panel._akNoteH) { t.style.height = panel._akNoteH + 'px'; return; }   // dragged size wins
+            const max = parseFloat(getComputedStyle(t).maxHeight) || 54;
+            t.style.height = 'auto';
+            t.style.height = Math.min(t.scrollHeight + 2, max) + 'px';
+        };
 
-    // move everything except imageSection
-    Array.from(form.children).forEach(el => {
-
-        const hasButton =
-              el.querySelector?.('button');
-
-        if (el === imageSection) {
-            return;
+        // defect type / root cause boxes: square swatch left of the box + tinted box, in the selected value's colour
+        // (same colours as the filter lists; the dropdown lists themselves stay plain)
+        let sitePal = {}, sitePalAt = 0;
+        function causeColour(name){
+            if (Date.now() - sitePalAt > 5000 || !(name in sitePal)) {   // site palette, refreshed now and then
+                sitePal = causePalette([...pageDefects().map(e => causeName(e.defect.rootCauseId)), name]);
+                sitePalAt = Date.now();
+            }
+            return sitePal[name];
+        }
+        function colourBox(k){
+            const sel = E[k], wrap = sel.parentElement, o = sel.selectedOptions[0];
+            // empty until a defect type is set (no anomaly in focus / new one not started); Unknown cause has a colour too
+            const typeSet = +(E.defectType.selectedOptions[0]?.value || 0) > 0;
+            const c = !o || !typeSet ? '' : k === 'defectType' ? DEFECT_TYPE_COLOURS[o.value] || '' : causeColour(causeName(+o.value));   // by id: option text carries a number
+            wrap.classList.add('ak-col');                  // square always there (fixed layout)
+            wrap.classList.toggle('ak-colnone', !c);
+            wrap.style.setProperty('--c', c || 'transparent');
+        }
+        // defect type / root cause: normal dropdowns, entries numbered "1. Hot Spot" (the open list is just a reference).
+        // Digits set the box itself: 1 -> entry 1, then 2 within NUM_MS -> entry 12 (past the end: starts again from that
+        // digit). Letters never pick an entry (type-ahead off), so S saves straight away, even with the list still open.
+        const NUM_KEYS = ['defectType', 'rootCause'], NUM_MS = 800;
+        const numbered = sel => [...sel.options].filter(o => !(sel === E.defectType && o.value === '0'));   // not "please select"
+        function numberOptions(k, sel){
+            if (!NUM_KEYS.includes(k)) return;
+            numbered(sel).forEach((o, i) => { o.text = `${i + 1}. ${o.text.trim()}`; });
+        }
+        // The browser's own dropdown keeps key presses to itself while open (its type-ahead made "1" again jump to 10.),
+        // so these two open our own reference list instead: same entries, click one to pick, the box keeps keyboard focus.
+        let numBuf = '', numTimer = null, dd = null;
+        // while an R / T list is open: the anomaly's module(s) show the picked value's colour straight away (not saved yet)
+        let pvPaths = [];
+        function previewClear(){ pvPaths.forEach(p => { p.style.fill = ''; p.style.fillOpacity = ''; }); pvPaths = []; }
+        function previewMods(sel){
+            previewClear();
+            const form = pageSolarGain()?.anomalyForm, d = form?.highlightedDefect && form.defects?.[form.defectIndex];
+            const o = sel.selectedOptions[0];
+            if (!d || !o) return;
+            const c = sel.dataset.k === 'defectType' ? DEFECT_TYPE_COLOURS[o.value] : causeColour(causeName(+o.value));
+            if (!c) return;
+            const mods = pageSolarGain().modules.getModulesByDefectNum?.(d.defectNum) || [form.highlightedDefect];
+            for (const m of Object.values(mods)) { const p = (m.properties?.layer || m)?._path; if (p) { p.style.fill = c; p.style.fillOpacity = '.95'; pvPaths.push(p); } }
+        }
+        const setPick = (sel, o) => { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); };   // -> page form + colour square
+        function ddClose(){ if (!dd) return; dd.el.remove(); dd.sel.parentElement.classList.remove('ak-ddopen'); dd = null; previewClear(); W.akColourTemp?.restore(); }
+        W.akCloseList = ddClose;
+        function ddMark(){ if (dd) dd.el.querySelectorAll('[data-i]').forEach(r => r.classList.toggle('ak-cur', +r.dataset.i === dd.sel.selectedIndex)); }
+        function ddOpen(sel){
+            ddClose();
+            W.akColourTemp?.set(sel.dataset.k === 'rootCause' ? 'cause' : 'off');   // map shows what this list is about
+            const w = sel.parentElement, el = document.createElement('div');
+            el.className = 'ak-dd';
+            el.innerHTML = [...sel.options].map((o, i) => `<div data-i="${i}">${o.text.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</div>`).join('');
+            const r = w.getBoundingClientRect();
+            el.classList.toggle('ak-up', r.top + r.height / 2 > innerHeight / 2);   // toward the screen centre
+            w.appendChild(el); w.classList.add('ak-ddopen');
+            dd = { sel, el };
+            ddMark();
+            el.querySelector('.ak-cur')?.scrollIntoView({ block: 'nearest' });
+            el.addEventListener('mousedown', e => {                            // keep focus on the box
+                e.preventDefault();
+                const row = e.target.closest('[data-i]');
+                if (row) { setPick(sel, sel.options[+row.dataset.i]); ddClose(); }
+            });
+        }
+        document.addEventListener('mousedown', e => { if (dd && !dd.sel.parentElement.contains(e.target)) ddClose(); }, true);
+        // R / T keybinds: focus the list and open it, ready for a number
+        W.akOpenList = k => {
+            const sel = E[k];
+            if (!sel || sel.disabled) return false;
+            sel.focus({ preventScroll: true });
+            if (!sel.multiple && dd?.sel !== sel) ddOpen(sel);
+            return true;
+        };
+        // cooldown shade on the colour square: restarts from empty on every digit, full = cooldown over, then removed
+        function numWait(sel, on){
+            const w = sel.parentElement;
+            w.classList.remove('ak-numwait');
+            if (!on) return;
+            void w.offsetWidth;                                   // restart the animation
+            w.style.setProperty('--numms', NUM_MS + 'ms');
+            w.classList.add('ak-numwait');
+        }
+        // number boxes: letters (incl. the 'e' number inputs accept) never go into the box, they go on to the keybinds;
+        // Esc leaves the box (first press; a second Esc resets as usual)
+        panel.querySelectorAll('input[type=number]').forEach(inp => inp.addEventListener('keydown', e => {
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
+            if (/^[a-z]$/i.test(e.key)) e.preventDefault();
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); inp.blur(); }
+        }, true));
+        panel.querySelectorAll('.ak-sel select').forEach(sel => {
+            const k = sel.dataset.k;
+            if (NUM_KEYS.includes(k)) {
+                sel.addEventListener('mousedown', e => {                       // our list, not the native popup
+                    if (sel.multiple || sel.disabled || e.button) return;
+                    e.preventDefault(); sel.focus();
+                    dd?.sel === sel ? ddClose() : ddOpen(sel);
+                });
+                sel.addEventListener('change', () => { ddMark(); if (dd?.sel === sel) previewMods(sel); });   // module shows the new pick
+                sel.addEventListener('blur', () => { ddClose(); clearTimeout(numTimer); numBuf = ''; numWait(sel, false); });
+            }
+            sel.addEventListener('keydown', e => {
+                if (e.ctrlKey || e.altKey || e.metaKey) return;
+                if (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter') {    // close our list; Esc also goes on to Reset (clears everything)
+                    if (dd?.sel === sel) { ddClose(); if (e.key !== 'Enter') sel.blur(); if (e.key !== 'Escape') { e.preventDefault(); e.stopPropagation(); } return; }
+                    if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); }   // no native popup, nothing else (Space = search elsewhere)
+                    return;
+                }
+                if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); return; }      // no type-ahead; keybinds still get it (S saves)
+                if (!/^[0-9]$/.test(e.key) || !NUM_KEYS.includes(k)) return;
+                e.preventDefault(); e.stopPropagation();                         // not the defect-number search
+                clearTimeout(numTimer);
+                numBuf += e.key;
+                numWait(sel, true);
+                numTimer = setTimeout(() => { numBuf = ''; numWait(sel, false); }, NUM_MS);
+                let o = numbered(sel)[+numBuf - 1];
+                if (!o) { numBuf = e.key; o = numbered(sel)[+numBuf - 1]; }      // e.g. "1" then "1" with no 11: stays on 1
+                if (!o) { numBuf = ''; return; }
+                if (sel.value !== o.value) setPick(sel, o);
+                dd?.el.querySelector(`[data-i="${o.index}"]`)?.scrollIntoView({ block: 'nearest' });
+            }, true);
+        });
+        function copyIn(k){ // original -> panel
+            const mine = E[k], o = S[k];
+            if (!o) return;
+            mine.disabled = o.disabled;
+            if (document.activeElement === mine) return;
+            if (o.tagName === 'SELECT') {
+                if (mine._html !== o.innerHTML) { mine.multiple = o.multiple; mine.innerHTML = mine._html = o.innerHTML; if (o.multiple) mine.size = Math.min(o.options.length, 12); numberOptions(k, mine); }
+                Array.from(o.options).forEach((x, i) => { if (mine.options[i]) mine.options[i].selected = x.selected; });
+                if (k === 'defectType' || k === 'rootCause') colourBox(k);
+            } else if (o.type === 'checkbox') mine.checked = o.checked;
+            else if (mine.value !== o.value) { mine.value = o.value; if (k === 'qaNote') fitNote(); }
         }
 
-        if (hasButton) {
-            bottomPane.appendChild(el);
-        } else {
-            leftPane.appendChild(el);
-        }
-    });
-
-    // split thumbnails
-    const thumbs = imageSection.querySelectorAll('.thumbnail');
-
-    if (thumbs.length >= 2) {
-        thermalPane.appendChild(thumbs[0]);
-        rgbPane.appendChild(thumbs[1]);
-    }
-
-    // build layout
-    horizontalWrapper.appendChild(leftPane);
-    horizontalWrapper.appendChild(thermalPane);
-    horizontalWrapper.appendChild(rgbPane);
-
-    // add to form
-    form.appendChild(horizontalWrapper);
-    form.appendChild(bottomPane);
-
-
-    function clampPanelToViewport() {
-        const maxX = Math.max(0, window.innerWidth - panel.offsetWidth - 20);
-        const maxY = Math.max(0, window.innerHeight - panel.offsetHeight);
-
-        const currentX = parseInt(panel.style.left, 10) || 0;
-        const currentY = parseInt(panel.style.top, 10) || 0;
-
-        panel.style.left = `${Math.min(currentX, maxX)}px`;
-        panel.style.top = `${Math.min(currentY, maxY)}px`;
-
-        localStorage.setItem('anomalyPanelX', panel.style.left);
-        localStorage.setItem('anomalyPanelY', panel.style.top);
-    }
-
-    window.addEventListener('resize', clampPanelToViewport);
-
-    if (panel) {
-        panel.style.left = localStorage.getItem('anomalyPanelX') || '0px';
-        panel.style.top = localStorage.getItem('anomalyPanelY') || '0px';
-
-        const handle = panel.querySelector('h3.mode');
-
-        const toggleBtn = document.createElement('button');
-        toggleBtn.innerHTML = '⇆';
-        toggleBtn.title = 'Toggle Layout';
-        toggleBtn.className = 'layout-toggle';
-        handle.parentNode.insertBefore(toggleBtn, handle);
-
-        const darkBtn = document.createElement('button');
-        darkBtn.innerHTML = 'D';
-        darkBtn.title = 'Toggle Dark Mode';
-        darkBtn.className = 'layout-toggle';
-        handle.parentNode.insertBefore(darkBtn, handle);
-
-        const blockBtn = document.createElement('button');
-        blockBtn.innerHTML = 'B';
-        blockBtn.title = 'Block Move (B)';
-        blockBtn.className = 'layout-toggle';
-        blockBtn.type = 'button'; // it sits inside the form: don't submit it
-        blockBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const bm = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).akBlockMove;
-            if (bm) bm.start();
-        });
-
-        const dragBar = document.createElement('div');
-        dragBar.className = 'drag-bar';
-        handle.parentNode.insertBefore(dragBar, handle);
-        dragBar.appendChild(toggleBtn);
-        dragBar.appendChild(darkBtn);
-        dragBar.appendChild(blockBtn);
-        dragBar.appendChild(handle);
-
-        toggleBtn.addEventListener('click', () => {
-            if (localStorage.getItem('anomalyPanelImagesHidden') === 'true') return;
-            panel.classList.toggle('horizontal');
-            localStorage.setItem(
-                'anomalyPanelHorizontal',
-                panel.classList.contains('horizontal')
-            );
-            requestAnimationFrame(clampPanelToViewport);
-        });
-        if (localStorage.getItem('anomalyPanelHorizontal') === 'true') panel.classList.add('horizontal');
-
-        function updateDarkMode() {
-            const enabled = localStorage.getItem('anomalyPanelDarkMode') === 'true';
-            document.body.classList.toggle('anomaly-darkmode', enabled);
+        function copyOut(k){ // panel -> original
+            const mine = E[k], o = S[k];
+            if (!o) return;
+            if (o.tagName === 'SELECT') Array.from(mine.options).forEach((x, i) => { if (o.options[i]) o.options[i].selected = x.selected; });
+            else if (o.type === 'checkbox') o.checked = mine.checked;
+            else o.value = mine.value;
+            if (k === 'qaNote') fitNote();
+            fire(o, 'input'); fire(o, 'change');
+            setTimeout(sync, 30);
         }
 
-        darkBtn.addEventListener('click', () => {
-            const enabled = localStorage.getItem('anomalyPanelDarkMode') === 'true';
-            localStorage.setItem('anomalyPanelDarkMode',(!enabled).toString());
-            updateDarkMode();
+        // ---------- original -> panel ----------
+        function sync(){
+            // (the page hides its own form in hierarchy views; our panel stays up, its fields just aren't in use there)
+
+            E.title.textContent = (q('h3.mode')?.textContent || '').replace('Anomaly', 'Anom');
+            E.published.classList.toggle('ak-hide', !shown(q('.published-notice')));
+            E.zone.textContent = shown(q('.zone-display')) ? q('.zone-display').textContent : '';
+            E.mods.textContent = count('.selected-modules-count') && 'Mods: ' + count('.selected-modules-count');
+            E.group.textContent = count('.group-size-count') && 'Group: ' + count('.group-size-count');
+            rememberFocus();   // map clicks change focus too: Prev / Next continue from the last one
+            const cnt = shown(q('.defect-counter-wrapper')) ? (q('.defect-counter')?.textContent || '').trim() : '';
+            // icon-only buttons (narrow wide-layout panel): just '1/2'
+            E.counter.textContent = cnt ? (panel.classList.contains('ak-iconbtns') ? cnt.replace(/^\s*defect\s*/i, '') : cnt) : (panel.classList.contains('ak-iconbtns') ? '–' : 'Defect –');
+            E.counter.disabled = !cnt || cycleDisabled();
+
+            E.temps.classList.toggle('ak-hide', !S.peak);
+            const g = q('.gradient');
+            E.gradient.textContent = g?.textContent || '';
+            E.gradient.className = 'ak-grad' + ({ orange: ' warn', red: ' bad' }[g?.style.color] || '');
+
+            Object.keys(FIELDS).forEach(copyIn);
+            collapse(E.defectType); // keep the selected defect type visible in the 1-line list
+
+            // zone checkbox: always shown (thermal), greyed when not applicable
+            const zoneOn = shown(q('.zone-application-group'));
+            E.zoneGroup.classList.toggle('ak-hide', !S.zoneCheck);
+            E.zoneGroup.classList.toggle('ak-off', !zoneOn);
+            E.zoneText.textContent = zoneOn ? q('.zone-text')?.textContent.trim() : 'Apply to entire zone';
+            if (!zoneOn) { E.zoneCheck.checked = false; E.zoneCheck.disabled = true; }
+
+            // QA: always shown, disabled when no defect is being edited
+            if (!shown(S.qaStatus?.closest('.qa-section'))) E.qaStatus.disabled = E.qaNote.disabled = true;
+
+            panel.querySelectorAll('[data-btn]').forEach(b => { const id = b.dataset.btn;
+                b.disabled = OWN_ACTIONS[id] ? /move/i.test(pageSolarGain()?.anomalyForm?.mode || '') : !!q(`[id="${id}"]`)?.disabled; });
+            syncToggles();
+        }
+
+        // ---------- panel -> original ----------
+        for (const k in FIELDS) {
+            const el = E[k];
+            el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
+                copyOut(k);
+                if (k === 'defectType' || k === 'rootCause') { colourBox('defectType'); colourBox('rootCause'); }   // recolour straight away
+            });
+        }
+        panel.querySelector('.ak-actions').addEventListener('click', e => {
+            if (e.target.closest('.ak-counter')) { if (cycleDefect('Next Defect')) setTimeout(sync, 30); return; }   // = Tab
+            const b = e.target.closest('[data-btn]');
+            if (!b) return;
+            const id = b.dataset.btn;
+            if (OWN_ACTIONS[id]) { if (OWN_ACTIONS[id]()) setTimeout(sync, 30); return; }
+            const o = q(`[id="${id}"]`);
+            if (o && !o.disabled) { o.click(); setTimeout(sync, 30); }
         });
 
-        updateDarkMode();
+        // ---------- header buttons ----------
+        const setLayout = h => { panel.classList.toggle('ak-h', h); localStorage.setItem('akPanelLayout', h ? 'h' : 'v'); applySize?.(); requestAnimationFrame(clamp); };
+        const setDark = on => { localStorage.setItem('anomalyPanelDarkMode', String(on)); document.body.classList.toggle('anomaly-darkmode', on); };
+        const head = panel.querySelector('.ak-head');
+        head.addEventListener('click', e => {
+            const act = e.target.closest('[data-act]')?.dataset.act;
+            if (act === 'layout') setLayout(!panel.classList.contains('ak-h'));
+            if (act === 'dark') setDark(!document.body.classList.contains('anomaly-darkmode'));
+            if (act === 'block') W.akBlockMove?.start();
+            if (act === 'images') W.akImageFloater?.toggle();
+            if (act === 'order') W.akFrameOrder?.toggle().then(syncToggles);
+            if (act === 'colour') W.akColourCycle?.();
+            if (act === 'tools') W.akTools?.toggle();
+            if (act === 'qa') W.akQA?.toggle();
+            if (act === 'info') W.akInfo?.toggle();
+            if (act === 'keys') keyHints();
+            syncToggles();
+        });
+        // toggle buttons show their state (ak-on); re-checked on every sync since keys (e.g. B) can change them too
+        function syncToggles(){
+            const state = {
+                layout: panel.classList.contains('ak-h'),
+                dark: document.body.classList.contains('anomaly-darkmode'),
+                block: !!W.akBlockMove && W.akBlockMove.mode() !== 'off',
+                images: !!W.akImageFloater && !W.akImageFloater.isHidden(),
+                order: !!W.akFrameOrder?.isOn(),
+                colour: !!W.akColourMode && W.akColourMode().id !== 'off',
+                tools: !!W.akTools && !W.akTools.isHidden(),
+                qa: !!W.akQA && !W.akQA.isHidden(),
+            };
+            head.querySelectorAll('[data-act]').forEach(b => b.classList.toggle('ak-on', !!state[b.dataset.act]));
+            const cm = W.akColourMode?.(), ci = head.querySelector('[data-act="colour"] i');   // icon of the current colouring
+            if (cm && ci && !ci.classList.contains(cm.icon)) { ci.className = 'fa ' + cm.icon; void ci.offsetWidth; ci.classList.add('ak-iconswap'); }   // restart the short pop-in
+            const cb = head.querySelector('[data-act="colour"]'), ct = W.akColourTitle?.();
+            if (cb && ct && cb.title !== ct) cb.title = ct;   // multiline: Z cycle + Z + n per mode
+        }
 
-
-        let dragging = false;
-        let offsetX = 0;
-        let offsetY = 0;
-
-        handle.addEventListener('mousedown', (e) => {
-            dragging = true;
-
-            handle.classList.add('dragging');
-            panel.classList.add('dragging');
-
-            offsetX = e.clientX - panel.offsetLeft;
-            offsetY = e.clientY - panel.offsetTop;
+        // ---------- multi-select lists: 1 line, expand on hover toward the screen centre ----------
+        function collapse(s){ // collapsed view shows the first selected item
+            if (!s.multiple || s.parentNode.classList.contains('ak-open')) return;
+            const i = s.selectedIndex;
+            s.scrollTop = i > 0 ? i * (s.scrollHeight / s.options.length) : 0;
+        }
+        panel.querySelectorAll('.ak-sel').forEach(w => {
+            const s = w.querySelector('select');
+            w.addEventListener('mouseenter', () => {
+                if (!s.multiple || s.disabled) return;
+                const r = w.getBoundingClientRect();
+                const up = r.top + r.height / 2 > innerHeight / 2;   // bottom half of screen -> open upwards
+                const room = up ? r.bottom - place.topLimit() : innerHeight - r.top - EDGE_MARGIN;
+                s.style.maxHeight = Math.max(48, room) + 'px';
+                w.classList.toggle('ak-up', up);
+                w.classList.add('ak-open');
+            });
+            w.addEventListener('mouseleave', () => {
+                w.classList.remove('ak-open');
+                s.style.maxHeight = '';
+                collapse(s);
+            });
         });
 
-        document.addEventListener('mousemove', (e) => {
-            if (!dragging) return;
+        // ---------- dragging + position (always fully on screen) ----------
+        const place = makePlacer(panel, EDGE_MARGIN, TOP_OFFSET, false);
+        const clamp = () => localStorage.setItem('akPanelPos', JSON.stringify(place(panel.offsetLeft, panel.offsetTop)));
+        makeDraggable(head, panel, place, clamp);
+        addEventListener('resize', clamp);
+        new ResizeObserver(clamp).observe(panel); // layout switch / content changes height
 
-            let x = e.clientX - offsetX;
-            let y = e.clientY - offsetY;
-
-            const maxX = window.innerWidth - panel.offsetWidth;
-            const maxY = window.innerHeight - panel.offsetHeight;
-
-            x = Math.max(0, Math.min(x, maxX - 20));
-            y = Math.max(0, Math.min(y, maxY - 70));
-
-            panel.style.left = `${x}px`;
-            panel.style.top = `${y}px`;
+        // ---------- size: drag the orange bar ----------
+        // wide layout: sections 1 (temps) and 2 (type / cause) keep their width; dragging changes section 3 (QA). Below
+        // QA_MIN it folds away (buttons go icon-only); dragging back out past the fold brings it back.
+        // narrow layout: dragging down / up sizes the QA note; under 2 lines section 3 folds away (buttons move up).
+        const S1 = 180, S2 = 200, QA_MIN = 140, GAP = 6, PAD = 16, FOLD_SLACK = 24, NOTE_MIN = 36;
+        const ICON_ONLY_BELOW = 740;   // wide layout narrower than this: the action buttons show icons only
+        const FULL_MIN = PAD + S1 + GAP + S2 + GAP + QA_MIN, FOLDED_W = PAD + S1 + GAP + S2;
+        const sz = { w: +localStorage.getItem('akPanelW') || 760, noteH: +localStorage.getItem('akPanelNoteH') || 0,
+            foldH: localStorage.getItem('akPanelFoldH') === 'true', foldV: localStorage.getItem('akPanelFoldV') === 'true' };
+        const saveSz = () => { localStorage.setItem('akPanelW', sz.w); localStorage.setItem('akPanelNoteH', sz.noteH);
+            localStorage.setItem('akPanelFoldH', sz.foldH); localStorage.setItem('akPanelFoldV', sz.foldV); };
+        function applySize(){
+            const h = panel.classList.contains('ak-h');
+            panel._akNoteH = sz.noteH;
+            panel.style.setProperty('--s1', S1 + 'px'); panel.style.setProperty('--s2', S2 + 'px');
+            panel.style.setProperty('--pw', (h && sz.foldH ? FOLDED_W : sz.w) + 'px');
+            panel.classList.toggle('ak-noqa', h ? sz.foldH : sz.foldV);
+            panel.classList.toggle('ak-iconbtns', h && (sz.foldH || sz.w < ICON_ONLY_BELOW));   // words would be cut off
+            const t = E.qaNote;
+            if (!h && sz.noteH) { t.style.maxHeight = 'none'; t.style.height = sz.noteH + 'px'; }   // narrow: dragged note height
+            else if (!h) { t.style.maxHeight = ''; fitNote(); }
+        }
+        const bar = document.createElement('div');
+        bar.className = 'ak-presize'; bar.title = 'Drag to resize';
+        panel.appendChild(bar);
+        let drag2 = null;
+        // feedback while dragging toward a fold / unfold: a dashed "section 3" ghost grows out of the edge until it snaps
+        // open; when about to fold, section 3 fades
+        const ghost = document.createElement('div');
+        ghost.className = 'ak-pghost'; ghost.innerHTML = '<span>QA</span>';
+        panel.appendChild(ghost);
+        const UNFOLD_V_RUN = 60;   // px to drag down from folded before the narrow layout's section 3 opens
+        function feedback(p, fading){   // p: 0..1 progress of the ghost (0 = none), fading: 0..1 for section 3
+            ghost.style.display = p > 0 ? 'flex' : 'none';
+            if (p > 0) {
+                const h = drag2?.h;
+                Object.assign(ghost.style, h
+                    ? { left: '100%', top: '0', width: Math.round(p * (FULL_MIN - FOLDED_W)) + 'px', height: '100%' }
+                    : { left: '0', top: '100%', width: '100%', height: Math.round(p * UNFOLD_V_RUN) + 'px' });
+                ghost.style.opacity = String(.25 + p * .6);
+            }
+            panel.querySelector('.ak-qa').style.opacity = fading ? String(1 - fading * .75) : '';
+        }
+        bar.addEventListener('mousedown', e => {
+            if (e.button) return;
+            e.preventDefault(); e.stopPropagation();
+            const h = panel.classList.contains('ak-h');
+            drag2 = { h, x: e.clientX, y: e.clientY, w: sz.foldH ? FOLDED_W : sz.w,
+                note: sz.foldV ? NOTE_MIN - UNFOLD_V_RUN : (sz.noteH || E.qaNote.offsetHeight || NOTE_MIN) };
+            document.body.style.cursor = h ? 'ew-resize' : 'ns-resize';
         });
-
-        document.addEventListener('mouseup', () => {
-            if (!dragging) return;
-
-            dragging = false;
-            handle.classList.remove('dragging');
-            panel.classList.remove('dragging');
-
-
-            localStorage.setItem('anomalyPanelX', panel.style.left);
-            localStorage.setItem('anomalyPanelY', panel.style.top);
+        document.addEventListener('mousemove', e => {
+            if (!drag2) return;
+            let p = 0, fade = 0;
+            const was = { fh: sz.foldH, fv: sz.foldV, w: panel.offsetWidth, h: panel.offsetHeight };
+            if (drag2.h) {
+                const w = drag2.w + e.clientX - drag2.x;
+                if (sz.foldH) {
+                    if (w >= FULL_MIN) { sz.foldH = false; sz.w = Math.min(w, innerWidth - panel.offsetLeft - EDGE_MARGIN); }   // snaps open
+                    else p = Math.max(0, (w - FOLDED_W) / (FULL_MIN - FOLDED_W));
+                } else if (w < FULL_MIN - FOLD_SLACK) sz.foldH = true;                                // fold section 3
+                else if (w < FULL_MIN) { sz.w = FULL_MIN; fade = (FULL_MIN - w) / FOLD_SLACK; }   // about to fold
+                else sz.w = Math.min(w, innerWidth - panel.offsetLeft - EDGE_MARGIN);
+            } else {
+                const nh = drag2.note + e.clientY - drag2.y;
+                if (sz.foldV) {
+                    if (nh >= NOTE_MIN) { sz.foldV = false; sz.noteH = Math.min(nh, 400); }        // snaps open
+                    else p = Math.max(0, (nh - (NOTE_MIN - UNFOLD_V_RUN)) / UNFOLD_V_RUN);
+                } else if (nh < NOTE_MIN - FOLD_SLACK) sz.foldV = true;                               // fold section 3
+                else if (nh < NOTE_MIN) { sz.noteH = NOTE_MIN; fade = (NOTE_MIN - nh) / FOLD_SLACK; }
+                else sz.noteH = Math.min(nh, 400);
+            }
+            applySize();
+            // section 3 snapped open / shut: ease the panel from its old size to the new one (instead of jumping)
+            if ((was.fh !== sz.foldH || was.fv !== sz.foldV) && panel.animate) {
+                const now = { w: panel.offsetWidth, h: panel.offsetHeight };
+                panel.animate([{ width: was.w + 'px', height: was.h + 'px' }, { width: now.w + 'px', height: now.h + 'px' }],
+                    { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+            }
+            feedback(p, fade);
         });
+        document.addEventListener('mouseup', () => { if (!drag2) return; drag2 = null; feedback(0, 0); document.body.style.cursor = ''; saveSz(); clamp(); magnetNudge(); });
+        // window layouts save / restore the panel size too (eased into place)
+        W.akPanelSize = {
+            get: () => ({ ...sz }),
+            set: v => {
+                if (!v) return;
+                panel.classList.add('ak-psizeanim');
+                Object.assign(sz, v); applySize(); saveSz();
+                clearTimeout(panel._akSizeT); panel._akSizeT = setTimeout(() => { panel.classList.remove('ak-psizeanim'); clamp(); }, 350);
+            },
+        };
+
+        // ---------- go ----------
+        let pos = { x: 10, y: 60 };
+        try { pos = JSON.parse(localStorage.getItem('akPanelPos')) || pos; } catch (_) {}
+        Object.assign(panel.style, { left: pos.x + 'px', top: pos.y + 'px' });
+        setLayout(localStorage.getItem('akPanelLayout') === 'h');
+        setDark(localStorage.getItem('anomalyPanelDarkMode') === 'true');
+        sync(); fitNote(); applySize();
+        setInterval(sync, SYNC_MS);
+        return true;
     }
+
+    whenReady(start, 200);
 }
-ui();
 
+// ---- shared by the panel and the image floater ----
+// returns place(x, y): clamps an element fully on screen (below #navigation when topOffset is 'auto')
+function makePlacer(el, margin, topOffset, limitHeight){
+    const topLimit = () => {
+        if (typeof topOffset === 'number') return topOffset + margin;
+        const nav = document.getElementById('navigation');
+        return (nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0) + margin;
+    };
+    const place = (x, y) => {
+        const top = topLimit();
+        if (limitHeight) el.style.maxHeight = (innerHeight - top - margin) + 'px'; // tall panel scrolls instead of overflowing
+        x = Math.max(margin, Math.min(x, innerWidth - el.offsetWidth - margin));
+        y = Math.max(top, Math.min(y, innerHeight - el.offsetHeight - margin));
+        Object.assign(el.style, { left: x + 'px', top: y + 'px' });
+        return { x, y };
+    };
+    place.topLimit = topLimit;
+    return place;
+}
+// ---- window animations: slide in / out from the nearest screen edge, glide to a new spot ----
+// Nearest edge decides the direction; in a corner (both edges about as close) a tall window slides sideways and a
+// wide one up / down. Uses the browser's animation API on transform + opacity only (no layout work).
+const SLIDE_IN_MS = 260, SLIDE_OUT_MS = 200, GLIDE_MS_WIN = 300, EASE_OUT = 'cubic-bezier(.2,.8,.2,1)';
+const SLIDE_SCALE = .85;   // windows also shrink a little as they slide out / grow as they slide in
+function slideVec(el){
+    const r = el.getBoundingClientRect();
+    const dl = r.left, dr = innerWidth - r.right, dt = r.top, db = innerHeight - r.bottom;
+    const h = Math.min(dl, dr), v = Math.min(dt, db);
+    const sideways = Math.abs(h - v) < 60 ? r.height >= r.width : h < v;
+    return sideways ? [dl <= dr ? -(r.right + 12) : innerWidth - r.left + 12, 0] : [0, dt <= db ? -(r.bottom + 12) : innerHeight - r.top + 12];
+}
+function akSlideIn(el){
+    if (!el?.animate || !el.offsetWidth) return;
+    const [x, y] = slideVec(el);
+    el.animate([{ transform: `translate(${x}px,${y}px) scale(${SLIDE_SCALE})`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SLIDE_IN_MS, easing: EASE_OUT });
+}
+function akSlideOut(el, done){
+    if (!el?.animate || !el.offsetWidth || getComputedStyle(el).display === 'none') return done();
+    const [x, y] = slideVec(el);
+    const a = el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${x}px,${y}px) scale(${SLIDE_SCALE})`, opacity: 0 }], { duration: SLIDE_OUT_MS, easing: 'ease-in' });
+    a.onfinish = a.oncancel = () => done();
+}
+function akGlideTo(el, x, y){   // move to (x, y) and animate from where it was
+    const a = el.getBoundingClientRect();
+    Object.assign(el.style, { left: x + 'px', top: y + 'px' });
+    const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (el.animate && (dx || dy)) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: GLIDE_MS_WIN, easing: EASE_OUT });
+}
+
+// ---- stacking: windows (anomaly panel included) stack by which was dragged last; the one being dragged is on top ----
+const FLOAT_SEL = '.ak-panel, .ak-imgs, .ak-tools, .ak-qaw';
+const stackOrder = [];   // windows, bottom -> top
+function raiseWindow(el){
+
+    const i = stackOrder.indexOf(el); if (i >= 0) stackOrder.splice(i, 1);
+    stackOrder.push(el);
+    stackOrder.forEach((w, k) => { w.style.zIndex = String(1001 + k); });   // last dragged on top (panel included)
+}
+
+// ---- drag resistance: a window being dragged stops at the edge of another one; keep pushing and a dashed outline
+// shows where it would land; past PUSH_THROUGH px it jumps there and drags on as normal. The other windows are held
+// where they are while dragging (positions read once, at the start).
+const PUSH_THROUGH = 70;
+const WIN_GAP = 4;        // px kept between windows (half the gap kept from the screen edges)
+const JUMP_MS = 280;      // the push-through jump eases over this
+let dragGhost = null, ghostTimer = null;
+// dashed outline of where the window would be: fades in quickly, fades out more slowly
+function ghostAt(x, y, w, h, fadeAfter = 0){
+    if (!dragGhost) { dragGhost = document.createElement('div'); dragGhost.className = 'ak-dragghost'; document.body.appendChild(dragGhost); }
+    clearTimeout(ghostTimer);
+    if (x === null) { ghostTimer = setTimeout(() => dragGhost.classList.remove('on'), fadeAfter); return; }
+    Object.assign(dragGhost.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+    dragGhost.classList.add('on');
+}
+// push rect r out of obstacle o along the shortest way; returns the moved rect
+function pushOut(r, o){
+    const moves = [[o.left - r.right, 0], [o.right - r.left, 0], [0, o.top - r.bottom], [0, o.bottom - r.top]];
+    const [dx, dy] = moves.reduce((a, b) => Math.hypot(...b) < Math.hypot(...a) ? b : a);
+    return { left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy };
+}
+const overlaps = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+const padRect = (o, g) => ({ left: o.left - g, right: o.right + g, top: o.top - g, bottom: o.bottom + g });   // obstacle + the gap
+
+// drag `el` by `handle` (buttons in the handle still click)
+function makeDraggable(handle, el, place, onDrop){
+    let drag = null;
+    handle.addEventListener('mousedown', e => {
+        if (e.button || e.target.closest('button, .ak-nodrag')) return;
+        raiseWindow(el);
+        // the other windows, fixed for this drag; any already overlapping is not an obstacle
+        const me = el.getBoundingClientRect();
+        const others = [...document.querySelectorAll(FLOAT_SEL)]
+            .filter(o => o !== el && getComputedStyle(o).display !== 'none' && o.offsetWidth)
+            .map(o => o.getBoundingClientRect()).map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }))
+            .map(o => padRect(o, WIN_GAP)).filter(o => !overlaps(me, o));   // stopped WIN_GAP px short of each window
+        drag = { dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop, others, passed: new Set() };
+        document.body.classList.add('ak-dragging'); el.classList.add('ak-dragsrc');   // nothing else reacts to the mouse meanwhile
+        e.preventDefault();
+    });
+    document.addEventListener('mousemove', e => {
+        if (!drag) return;
+        const x = e.clientX - drag.dx, y = e.clientY - drag.dy, w = el.offsetWidth, h = el.offsetHeight;
+        let r = { left: x, right: x + w, top: y, bottom: y + h }, held = false, jumped = false;
+        for (const o of drag.others) {
+            if (drag.passed.has(o) || !overlaps(r, o)) continue;
+            const out = pushOut(r, o), push = Math.hypot(out.left - r.left, out.top - r.top);
+            if (push > PUSH_THROUGH) { drag.passed.add(o); jumped = true; continue; }   // pushed hard enough: jump through
+            r = out; held = true;
+        }
+        for (const o of drag.passed) if (!overlaps({ left: x, right: x + w, top: y, bottom: y + h }, o)) drag.passed.delete(o);   // clear of it again
+        const before = { x: el.offsetLeft, y: el.offsetTop };
+        place(r.left, r.top);
+        if (jumped && el.animate) {   // the jump through: eased, from where it was held to where it lands
+            const dx = before.x - el.offsetLeft, dy = before.y - el.offsetTop;
+            if (dx || dy) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: JUMP_MS, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        }
+        if (held) ghostAt(x, y, w, h);                                  // where it would be without the resistance
+        else ghostAt(null, 0, 0, 0, jumped ? JUMP_MS : 0);              // jumped: fade once the window has caught up
+    });
+    document.addEventListener('mouseup', () => { if (drag) { drag = null; document.body.classList.remove('ak-dragging'); el.classList.remove('ak-dragsrc'); ghostAt(null); onDrop(); magnetNudge(); } });   // window moved
+}
+anomalyPanel();
+
+// multi-anomaly red outline width by zoom: thin when modules are small on screen, the page's 2px when zoomed in
+onMap(map => map.doubleClickZoom?.disable());   // no double-click zoom: the wheel does it, and it fights other clicks
+
+onMap(map => {
+    const MULTI_W = z => z >= 22 ? 2 : z >= 20 ? 1 : 0.5;   // px at each zoom (page allows 12-26)
+    const set = () => map.getContainer().style.setProperty('--ak-multi-w', MULTI_W(map.getZoom()) + 'px');
+    map.on('zoomend', set);
+    set();
+});
+
+// cut-off text (ends in …) in the panel / image window shows in full as a tooltip on hover
+document.addEventListener('mouseover', e => {
+    const el = e.target.closest?.('.ak-panel span, .ak-imgs span, .ak-panel label');
+    if (!el) return;
+    if (el.scrollWidth > el.clientWidth + 1) { el.title = el.textContent.trim(); el.dataset.akTip = '1'; }
+    else if (el.dataset.akTip) { el.removeAttribute('title'); delete el.dataset.akTip; }   // only remove titles we added
+});
+
+
+// =====================================================================
+// Image floater: thermal + RGB previews in their own draggable, resizable window
+// =====================================================================
+function imageFloater(){
+    // ---- settings ----
+    const DEFAULT_IMG_W = 320;    // px, starting width of each image box
+    const MIN_IMG_W = 136;        // px, smallest the corner handle can shrink images to
+    const ASPECT = 3 / 4;         // image box height / width
+    const MATCH_PANEL_H = true;   // horizontal: never shorter than the (horizontal) anomaly panel
+    const EDGE_MARGIN = 8;        // px kept from the window edges
+    const TOP_OFFSET = 'auto';    // 'auto' = stay below #navigation, or a number of px e.g. 60
+    const NO_IMAGE = 'no-image.png';
+    // ------------------
+
+    const POS_KEY = 'akImgPos', LAYOUT_KEY = 'akImgLayout', SIZE_KEY = 'akImgW', HIDDEN_KEY = 'akImgHidden';
+
+    function start(){
+        const orig = document.querySelector('.leaflet-control-anomalyForm');
+        if (!orig) return false;
+        const srcs = [['Thermal', orig.querySelector('img.thermalPreview')], ['RGB', orig.querySelector('img.rgbPreview')]]
+            .filter(([, img]) => img);                       // non-thermal surveys only have RGB
+        if (!srcs.length) return false;
+        if (document.querySelector('.ak-imgs')) return true;
+
+        const box = document.createElement('div');
+        box.className = 'ak-imgs';
+        box.innerHTML = `
+          <div class="ak-ihead">
+            <span class="ak-iframe ak-nodrag" title="Frame from the anomaly record. Click to set the file-name backup rule (used only when a record has no frame number)"></span>
+            <div class="ak-ibtns">
+              <button type="button" data-act="preload" title="Preload the next and previous 5 anomalies' images (Q / E flip faster)&#10;For faster image loading, close other tabs using the same images (e.g. AutoMap, Analyst Survey)"><i class="fa fa-forward"></i></button>
+              <button type="button" data-act="nocache" title="ON: always skip browser cache (always hard reload)&#10;OFF: use cache on unmodified images (smart cache)"><i class="fa fa-trash"></i></button>
+              <button type="button" data-act="fade" title="Soft fade between images"><i class="fa fa-adjust"></i></button>
+              <button type="button" data-act="zoom" title="Image zoom level (click to change)&#10;(RGB / thermal image zoom)&#10;Shift : zoom in under the mouse&#10;Shift + mouse wheel : change zoom level"></button>
+              <button type="button" data-act="fit" title="Zoom both images to the boxes (A)&#10;smallest area holding every thermal box, plus a margin, same shape as the image"><i class="fa fa-search-plus"></i></button>
+              <button type="button" data-act="boxes" title="Show box centres on the thermal image:&#10;blue = ref box centre, black crosses = regular box centres&#10;blue line to the nearest one = RefDist&#10;red = regular boxes' average, white = image centre, white line = SnipDist"><i class="fa fa-crosshairs"></i></button>
+              <button type="button" data-act="layout" title="Side by side / stacked"><i class="fa fa-exchange"></i></button>
+            </div>
+          </div>
+          <div class="ak-ibody" style="--n:${srcs.length}">
+            ${srcs.map(([name]) => `<div class="ak-izoom"><div class="ak-ifit"><img alt="${name}"></div></div>`).join('')}
+          </div>
+          <div class="ak-iresize" title="Drag to resize images"></div>`;
+        document.body.appendChild(box);
+        const mine = [...box.querySelectorAll('img')];
+        const frameEl = box.querySelector('.ak-iframe');
+        let hidden = localStorage.getItem(HIDDEN_KEY) === 'true';
+
+        // ---------- box centres overlay (crosshairs button): ref centre (blue), regular boxes' centre (red), the line
+        // between them with its midpoint (white), the image centre (white) and a white line between the two whites ----------
+        const BOXES_KEY = 'akImgBoxes';
+        let boxesOn = localStorage.getItem(BOXES_KEY) === 'true', ovSig = '';
+        const ti = srcs.findIndex(([n]) => n === 'Thermal'), timg = ti >= 0 ? mine[ti] : null;
+        const ov = timg && document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        if (ov) { ov.setAttribute('class', 'ak-boxov'); ov.setAttribute('preserveAspectRatio', 'xMidYMid meet'); timg.parentElement.appendChild(ov); }
+        function drawOv(){
+            if (!ov) return;
+            const s = srcs[ti][1].getAttribute('src') || '';
+            const rec = s && pageDefects().find(e => e.defect.thermoImagePath === s);
+            const nw = timg.naturalWidth, nh = timg.naturalHeight;
+            const g = boxesOn && rec && nw && !timg.classList.contains('ak-none') ? snipGeom(rec.defect, { w: nw, h: nh }) : null;
+            const k = nw ? 1 / Math.min(timg.clientWidth / nw, timg.clientHeight / nh || 1) : 1;   // image px per screen px (object-fit: contain)
+            const sig = g ? JSON.stringify([g.ref, g.regs, nw, nh, Math.round(k * 100)]) : '';
+            ov.style.display = g ? '' : 'none';
+            if (sig === ovSig) return; ovSig = sig; if (!g) return;
+            ov.setAttribute('viewBox', `0 0 ${nw} ${nh}`);
+            const R = 4.5 * k, SW = 1.5 * k, X = 4 * k;
+            const dot = (p, fill) => `<circle cx="${p.x}" cy="${p.y}" r="${R}" fill="${fill}" stroke="#000" stroke-width="${SW}"/>`;
+            const line = (a, b, col) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#000" stroke-width="${SW * 3}" stroke-linecap="round"/>`
+                + `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${SW}" stroke-linecap="round"/>`;
+            const cross = p => { const d = `M${p.x - X} ${p.y - X}L${p.x + X} ${p.y + X}M${p.x + X} ${p.y - X}L${p.x - X} ${p.y + X}`;
+                return `<path d="${d}" stroke="#fff" stroke-width="${SW * 3}" stroke-linecap="round"/><path d="${d}" stroke="#000" stroke-width="${SW * 1.4}" stroke-linecap="round"/>`; };
+            // text on a dark see-through backing: line letters at each line's middle, and the values in the top-left corner
+            const FS = 11 * k, BG = 'rgba(30,30,30,.72)';
+            const lineTag = (a, b, t) => { if (!a || !b) return ''; const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, h = FS + 4 * k, w = FS * .8 + 6 * k;
+                return `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${3 * k}" fill="${BG}"/>`
+                    + `<text x="${x}" y="${y}" fill="#fff" font-size="${FS}" font-weight="700" font-family="Arial,sans-serif" text-anchor="middle" dominant-baseline="central">${t}</text>`; };
+            const infoBox = lines => { const pad = 4 * k, lh = FS * 1.3, w = Math.max(...lines.map(s => s.length)) * FS * .56 + 2 * pad, h = lines.length * lh + 2 * pad;
+                return `<rect x="${3 * k}" y="${3 * k}" width="${w}" height="${h}" rx="${3 * k}" fill="${BG}"/>`
+                    + lines.map((s, i) => `<text x="${3 * k + pad}" y="${3 * k + pad + lh * (i + .5)}" fill="#fff" font-size="${FS}" font-family="Arial,sans-serif" dominant-baseline="central">${s}</text>`).join(''); };
+            // lines first (under the markers): white = SnipDist (image centre to the boxes' average), blue = RefDist (ref to nearest box)
+            ov.innerHTML = (g.reg ? line(g.centre, g.reg, '#fff') : '') + (g.near ? line(g.ref, g.near, '#1e6bff') : '')
+                + g.regs.map(cross).join('')                     // black crosses: every regular box centre
+                + (g.ref ? dot(g.ref, '#1e6bff') : '')            // blue: ref box centre
+                + (g.near ? dot(g.near, '#000') : '')             // black: the nearest regular box (RefDist end)
+                + (g.reg ? dot(g.reg, '#ff2020') : '')            // red: regular boxes' average centre
+                + dot(g.centre, '#fff')                           // white: image centre
+                + lineTag(g.ref, g.near, 'R') + lineTag(g.reg, g.centre, 'S')
+                + infoBox([`R: Ref Box Dist = ${g.refDist === null ? 'None' : Math.round(g.refDist)}`, `S: Snip to Centre = ${g.dist === null ? 'None' : Math.round(g.dist)}`]);
+        }
+        if (timg) { timg.addEventListener('load', drawOv); setInterval(drawOv, 300); }
+        const bxBtn = box.querySelector('[data-act="boxes"]');
+        if (!ov) bxBtn.style.display = 'none';   // RGB-only survey
+        bxBtn.classList.toggle('ak-on', boxesOn);
+        bxBtn.addEventListener('click', () => { boxesOn = !boxesOn; localStorage.setItem(BOXES_KEY, String(boxesOn)); bxBtn.classList.toggle('ak-on', boxesOn); ovSig = '-'; drawOv(); });
+
+        // ---------- original -> floater ----------
+        // soft image change: the old image stays on top as a copy until the new one has loaded (max HOLD_MS), then fades + blurs out
+        const FADE_MS = 160, HOLD_MS = 300, FADE_KEY = 'akImgFade';
+        let fadeOn = localStorage.getItem(FADE_KEY) !== 'false';   // title-bar button, on by default
+        function swapSrc(img, s){
+            const wrap = img.parentElement, old = img.getAttribute('src');
+            wrap.querySelectorAll('.ak-ghost').forEach(g => g.remove());
+            if (fadeOn && old && img.complete && img.naturalWidth) {
+                const g = img.cloneNode();
+                g.className = 'ak-ghost' + (img.classList.contains('ak-none') ? ' ak-none' : '');
+                g.removeAttribute('style');
+                g.style.transition = `opacity ${FADE_MS}ms ease, filter ${FADE_MS}ms ease`;
+                wrap.appendChild(g);
+                let done = false;
+                const fade = () => { if (done) return; done = true;
+                    requestAnimationFrame(() => { g.style.opacity = '0'; g.style.filter = 'blur(4px)'; });
+                    setTimeout(() => g.remove(), FADE_MS + 50); };
+                img.addEventListener('load', fade, { once: true });
+                img.addEventListener('error', fade, { once: true });
+                setTimeout(fade, HOLD_MS);
+            }
+            img.setAttribute('src', s);
+        }
+
+        // stale images: an anomaly's image file can be replaced under the same URL while the browser keeps the old one.
+        // The URL carries the anomaly's last modification time, so the cached copy is only reused while it is at least
+        // as new as the anomaly; after a re-save (or with no date to go on: once per page load) it is fetched fresh.
+        // Bin button on: every image is fetched fresh, every time.
+        const NOCACHE_KEY = 'akImgNoCache', PAGE_LOAD = String(Date.now());
+        const seenStamp = new Map();   // image url -> modification stamp it was last shown with (this page load)
+        let noCache = localStorage.getItem(NOCACHE_KEY) === 'true';
+        const imgStamp = s => { const rec = pageDefects().find(e => e.defect.thermoImagePath === s || e.defect.rgbImagePath === s);
+            return rec ? String(rec.defect.modifiedDate || rec.defect.createdDate || '').replace(/\D/g, '') : ''; };
+        // bin on + preload on: the fresh (hard reload) address is made when the image enters the preload window, and the
+        // flip reuses it, so the preloaded copy is what shows (a new address on the flip would throw the preload away)
+        const fresh = new Map();   // image path -> fresh address made at preload time
+        function versioned(s){
+            if (!/^https?:/i.test(s) || s.endsWith(NO_IMAGE)) return s;
+            if (noCache && fresh.has(s)) return fresh.get(s);
+            const v = noCache ? `${Date.now()}${Math.random().toString(36).slice(2, 6)}` : imgStamp(s) || PAGE_LOAD;
+            try { const u = new URL(s); u.searchParams.set('_akv', v); return u.href; } catch (_) { return s; }
+        }
+
+        let frameSrc = ''; // first real image: what the frame picker shows
+        function sync(){
+            box.style.display = hidden ? 'none' : '';   // stays up in hierarchy views too
+            frameSrc = '';
+            srcs.forEach(([, o], i) => {
+                const s = o.getAttribute('src') || '';
+                const key = s + '|' + imgStamp(s);   // same URL but re-saved anomaly = new key = reload
+                if (mine[i].dataset.akSrc !== key) {
+                    mine[i].dataset.akSrc = key;
+                    // fetched fresh (not from the cache)? bin on, the anomaly was modified since, or undated + first time this load
+                    const st = imgStamp(s), was = seenStamp.get(s);
+                    if (/^https?:/i.test(s) && !s.endsWith(NO_IMAGE) && (noCache || (was !== undefined && was !== st) || (!st && was === undefined)))
+                        akSpin(box.querySelector('[data-act="nocache"]'));
+                    seenStamp.set(s, st);
+                    swapSrc(mine[i], versioned(s));
+                }
+                const none = !s || s.endsWith(NO_IMAGE);
+                mine[i].classList.toggle('ak-none', none);
+                if (!frameSrc && !none && !s.startsWith('data:')) frameSrc = s;
+            });
+            // frame of the anomaly showing these images, by the survey's rule (database / chosen block / unknown)
+            const rec = frameSrc && pageDefects().find(e => e.defect.thermoImagePath === frameSrc || e.defect.rgbImagePath === frameSrc);
+            const frame = rec ? defectFrame(rec.defect) : (typeof FRAME.rule() === 'number' ? FRAME.of(frameSrc) || null : null);
+            frameEl.textContent = frameSrc ? `Frame ${frame ?? '?'}` : '';
+            // frame unknown (database frames look wrong, no block chosen): nudge the user to pick one
+            const need = !!frameSrc && frameUnknown();
+            frameEl.classList.toggle('ak-fneed', need);
+            frameEl.title = need ? 'Frame unknown: the database frames look wrong. Click to choose the frame block'
+                : 'Click to choose where the frame number comes from';
+        }
+        W.akFrameNudge = () => { frameEl.classList.remove('ak-fshake'); void frameEl.offsetWidth; frameEl.classList.add('ak-fshake');
+            frameEl.addEventListener('animationend', () => frameEl.classList.remove('ak-fshake'), { once: true }); };
+        FRAME.onChange(sync);
+
+        // ---------- frame picker: click the frame -> choose which numeric block of the file name is the frame ----------
+        let pick = null;
+        const closePick = () => { if (pick) { pick.remove(); pick = null; } };
+        function openPick(){
+            closePick();
+            const bs = FRAME.blocks(frameSrc);
+            if (!bs.length) return;
+            const rule = FRAME.rule(), cur = typeof rule === 'number' ? rule : null;
+            const rec = pageDefects().find(e => e.defect.thermoImagePath === frameSrc || e.defect.rgbImagePath === frameSrc);
+            const dbVal = rec ? dbFrameRaw(rec.defect) || 'nothing' : '?';
+            pick = document.createElement('div');
+            pick.className = 'ak-fpick';
+            pick.innerHTML = `
+              <div class="ak-fpick-h">Which block is the frame number?</div>
+              <div class="ak-fpick-file"></div>
+              <div class="ak-fpick-b">${bs.map(b =>
+                `<span class="ak-fblk${b.num < 0 ? ' ak-fdim' : ''}${b.num >= 0 && b.num === cur ? ' ak-fsel' : ''}" data-n="${b.num}">${b.t}</span>`).join('')}</div>
+              <div class="ak-fpick-f">
+                <span class="ak-fpick-note"></span>
+                <button type="button" data-act="db"${rule === 'db' || (rule === null && !frameUnknown()) ? ' disabled' : ''}></button>
+              </div>`;
+            let file = frameSrc.split('?')[0].split('/').pop();
+            try { file = decodeURIComponent(file); } catch (_) {}
+            pick.querySelector('.ak-fpick-file').textContent = file;
+            pick.querySelector('[data-act="db"]').textContent = `Use database (reads ${dbVal})`;
+            pick.querySelector('.ak-fpick-note').textContent = `Saved for survey ${FRAME.survey}` + (
+                typeof rule === 'number' ? '' : rule === 'db' ? ' (using the database)'
+                : frameUnknown() ? ' (database frames look wrong: pick a block, or use them anyway)' : ' (using the database)');
+            pick.addEventListener('click', e => {
+                const blk = e.target.closest('.ak-fblk');
+                if (blk && +blk.dataset.n >= 0) { FRAME.set(+blk.dataset.n); closePick(); }
+                if (e.target.closest('[data-act="db"]')) { FRAME.set('db'); closePick(); }   // trust the user
+            });
+            document.body.appendChild(pick);
+            // below the frame label, or above it if there's no room; always on screen
+            const r = frameEl.getBoundingClientRect(), w = pick.offsetWidth, h = pick.offsetHeight;
+            const x = Math.max(EDGE_MARGIN, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - EDGE_MARGIN));
+            const y = r.bottom + 6 + h > innerHeight - EDGE_MARGIN ? r.top - 6 - h : r.bottom + 6;
+            Object.assign(pick.style, { left: x + 'px', top: Math.max(EDGE_MARGIN, y) + 'px' });
+        }
+        frameEl.addEventListener('click', e => { e.stopPropagation(); pick ? closePick() : openPick(); });
+        document.addEventListener('mousedown', e => { if (pick && !pick.contains(e.target) && e.target !== frameEl) closePick(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && pick) { e.preventDefault(); closePick(); } }, true);
+        const mo = new MutationObserver(sync);
+        srcs.forEach(([, o]) => mo.observe(o, { attributes: true, attributeFilter: ['src'] }));
+        mo.observe(orig, { attributes: true, attributeFilter: ['style'] });
+
+        // ---------- show / hide (the panel's I button) ----------
+        function setHidden(h){
+            if (h === hidden) return;
+            localStorage.setItem(HIDDEN_KEY, String(h));
+            if (h) { akSlideOut(box, () => { hidden = true; sync(); }); return; }   // slide out, then hide
+            hidden = false;
+            sync();
+            requestAnimationFrame(() => { setImgW(imgW); akSlideIn(box); });
+        }
+        W.akImageFloater = { toggle: () => setHidden(!hidden), show: () => setHidden(false), hide: () => setHidden(true), isHidden: () => hidden, setW: w => setImgW(w), getW: () => imgW };
+
+        // ---------- layout ----------
+        const isH = () => box.classList.contains('ak-h');
+        const cells = () => isH() ? { cols: srcs.length, rows: 1 } : { cols: 1, rows: srcs.length };
+        const setLayout = h => {
+            box.classList.toggle('ak-h', h);
+            box.querySelector('[data-act="layout"]').classList.toggle('ak-on', h);
+            localStorage.setItem(LAYOUT_KEY, h ? 'h' : 'v');
+            setImgW(imgW);
+        };
+        box.querySelector('[data-act="layout"]').addEventListener('click', () => setLayout(!isH()));
+
+        // preload (fast-forward button): keep the images of the next / previous PRELOAD_N anomalies (Q / E order) loading in
+        // the background, at the exact addresses the window will use, so flipping to them hits the cache. Only that
+        // window of anomalies is held; the rest are dropped as you move. Off = load on arrival (as before).
+        const PRELOAD_N = 5, PRE_KEY = 'akImgPreload';
+        let preloadOn = localStorage.getItem(PRE_KEY) === 'true';
+        const held = new Map();   // address -> Image
+        function preload(){
+            const want = new Set();
+            const keep = new Set();   // image paths in the window
+            if (preloadOn)
+                for (const e of qeNeighbours(PRELOAD_N))
+                    for (const s of [e.defect.thermoImagePath, e.defect.rgbImagePath]) if (s && /^https?:/i.test(s)) {
+                        keep.add(s);
+                        if (noCache && !fresh.has(s)) fresh.set(s, versioned(s));   // hard reload happens HERE (entering the window)
+                        want.add(versioned(s));
+                    }
+            const shown = new Set(mine.map(m => (m.dataset.akSrc || '').split('|')[0]));
+            for (const s of [...fresh.keys()]) if (!keep.has(s) && !shown.has(s)) fresh.delete(s);   // left the window
+            for (const [u, im] of held) if (!want.has(u)) { im.src = ''; held.delete(u); }   // left the window: drop
+            for (const u of want) if (!held.has(u)) { const im = new Image(); im.decoding = 'async'; im.src = u; held.set(u, im); }
+        }
+        const preBtn = box.querySelector('[data-act="preload"]');
+        preBtn.classList.toggle('ak-on', preloadOn);
+        preBtn.addEventListener('click', () => {
+            preloadOn = !preloadOn;
+            localStorage.setItem(PRE_KEY, String(preloadOn));
+            preBtn.classList.toggle('ak-on', preloadOn);
+            preload();
+        });
+        let preTimer = null;
+        const schedulePreload = () => { clearTimeout(preTimer); preTimer = setTimeout(preload, 250); };   // after the shown images start
+        FRAME.onChange(schedulePreload);
+        new MutationObserver(schedulePreload).observe(mine[0], { attributes: true, attributeFilter: ['src'] });   // anomaly changed
+        const binBtn = box.querySelector('[data-act="nocache"]');
+        binBtn.classList.toggle('ak-on', noCache);
+        binBtn.addEventListener('click', () => {
+            noCache = !noCache;
+            localStorage.setItem(NOCACHE_KEY, String(noCache));
+            binBtn.classList.toggle('ak-on', noCache);
+            if (noCache) { mine.forEach(m => { delete m.dataset.akSrc; }); sync(); }   // reload what's showing now
+        });
+        const fadeBtn = box.querySelector('[data-act="fade"]');
+        fadeBtn.classList.toggle('ak-on', fadeOn);
+        fadeBtn.addEventListener('click', () => {
+            fadeOn = !fadeOn;
+            localStorage.setItem(FADE_KEY, String(fadeOn));
+            fadeBtn.classList.toggle('ak-on', fadeOn);
+            if (!fadeOn) box.querySelectorAll('.ak-ghost').forEach(g => g.remove());
+        });
+
+        // ---------- zoom: hold Shift over an image to magnify under the mouse; Shift + wheel / button = level ----------
+        const ZOOMS = [2, 4, 8], ZOOM_KEY = 'akImgZoom';
+        let zi = Math.max(0, ZOOMS.indexOf(+localStorage.getItem(ZOOM_KEY)));
+        const zoomBtn = box.querySelector('[data-act="zoom"]');
+        let shift = false;
+        const at = new Map();                                  // img -> [x%, y%] last mouse spot
+        function applyZoom(){
+            for (const img of mine) {
+                // :hover, not the last mousemove, so pressing Shift over a still mouse zooms straight away
+                const over = img.parentElement.matches(':hover');
+                const on = shift && over && !img.classList.contains('ak-none');
+                const [x, y] = at.get(img) || [50, 50];
+                clearTimeout(img._akOrigin);
+                if (on || over) img.style.transformOrigin = `${x}% ${y}%`;
+                else img._akOrigin = setTimeout(() => { if (!img.parentElement.matches(':hover')) img.style.transformOrigin = ''; }, 450);   // after the zoom-out
+                img.style.transform = on ? `scale(${ZOOMS[zi]})` : '';
+                const mw = img.parentElement.querySelector('.ak-measwrap'); if (mw) { mw.style.transformOrigin = img.style.transformOrigin; mw.style.transform = img.style.transform; mw.classList.toggle('ak-zoomed', on); }
+                const o = img.parentElement.querySelector('.ak-boxov'); if (o) { o.style.transformOrigin = img.style.transformOrigin; o.style.transform = img.style.transform; }   // overlay zooms with it
+            }
+        }
+        // ---------- fit to boxes (A / magnifier button): every thermal box, plus FIT_PAD of their size on each side (RGB and
+        // thermal don't line up exactly), widened to the image's shape and kept inside it. Same area (as fractions) on both images.
+        const FIT_KEY = 'akImgFit', FIT_PAD = 0.35, FIT_MIN = 0.15;   // margin; smallest area = 15% of the image (max ~6.7x)
+        let fitOn = localStorage.getItem(FIT_KEY) === 'true', fitSig = '', fitVal = null, fitM = null;
+        // edge arrows (A on, thermal image): distance from the boxes to each image edge. A left/right or top/bottom pair
+        // that's off-centre goes amber (gap differs by > EDGE_WARN of the pair), red (> EDGE_ERR)
+        const EDGE_WARN = 0.25, EDGE_ERR = 0.5;
+        const arrows = timg ? (() => { const d = document.createElement('div'); d.className = 'ak-edges';
+            d.innerHTML = ['l', 'b', 't', 'r'].map(k => `<div class="ak-edge ak-edge-${k}"><span></span></div>`).join('');
+            timg.parentElement.parentElement.appendChild(d); return d; })() : null;   // outside the fit layer: stays put
+        function drawArrows(){
+            if (!arrows) return;
+            const m = fitOn && fitM; arrows.style.display = m ? '' : 'none'; if (!m) return;
+            const lvl = (a, b) => { const d = Math.abs(a - b) / Math.max(1, a + b); return d > EDGE_ERR ? 'ak-err' : d > EDGE_WARN ? 'ak-warn' : ''; };
+            const h = lvl(m.l, m.r), v = lvl(m.t, m.b);
+            for (const k of ['l', 'r', 't', 'b']) {
+                const el = arrows.querySelector('.ak-edge-' + k);
+                el.className = `ak-edge ak-edge-${k} ${'lr'.includes(k) ? h : v}`;
+                el.firstChild.textContent = Math.round(m[k]);
+                el.title = { l: 'Boxes to left edge', r: 'Boxes to right edge', t: 'Boxes to top edge', b: 'Boxes to bottom edge' }[k] + ` : ${Math.round(m[k])} px`;
+            }
+        }
+        function fitBox(){
+            if (!fitOn || ti < 0) return null;
+            const s = srcs[ti][1].getAttribute('src') || '', nw = timg.naturalWidth, nh = timg.naturalHeight;
+            const sig = s + '|' + nw + 'x' + nh; if (sig === fitSig) return fitVal; fitSig = sig; fitVal = null; fitM = null;
+            const rec = s && nw && pageDefects().find(e => e.defect.thermoImagePath === s);
+            const bs = rec ? thermalBoxes(rec.defect).any : [];
+            if (!bs.length) return null;
+            // the boxes' own edges to the image edges (thermal px), for the A-mode arrows
+            fitM = { l: Math.min(...bs.map(b => b.cx - b.w / 2)), r: nw - Math.max(...bs.map(b => b.cx + b.w / 2)),
+                     t: Math.min(...bs.map(b => b.cy - b.h / 2)), b: nh - Math.max(...bs.map(b => b.cy + b.h / 2)) };
+            let x0 = Math.min(...bs.map(b => b.cx - b.w / 2)) / nw, x1 = Math.max(...bs.map(b => b.cx + b.w / 2)) / nw;
+            let y0 = Math.min(...bs.map(b => b.cy - b.h / 2)) / nh, y1 = Math.max(...bs.map(b => b.cy + b.h / 2)) / nh;
+            const px = (x1 - x0) * FIT_PAD + .02, py = (y1 - y0) * FIT_PAD + .02;
+            x0 -= px; x1 += px; y0 -= py; y1 += py;
+            const size = Math.min(1, Math.max(FIT_MIN, x1 - x0, y1 - y0));   // same fraction both ways = same shape as the image
+            const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+            const x = Math.min(1 - size, Math.max(0, cx - size / 2)), y = Math.min(1 - size, Math.max(0, cy - size / 2));
+            return fitVal = size < 1 ? { s: 1 / size, x, y } : null;
+        }
+        // ---------- measure box: thin dark blue outline on the thermal image, always on; hides on hover / Shift zoom ----------
+        const measOn = true; let measSig = '';   // always shown (thermal only), half see-through; hides on hover / Shift zoom
+        // each in a full-image layer that copies the image's Shift zoom (like the centres overlay)
+        const measEls = (timg ? [timg] : []).map(img => { const w = document.createElement('div'); w.className = 'ak-measwrap'; w.innerHTML = '<div class="ak-measbox"></div>'; img.parentElement.appendChild(w); return w.firstChild; });
+        function drawMeasure(){
+            const s = ti >= 0 ? srcs[ti][1].getAttribute('src') || '' : '', nw = timg?.naturalWidth, nh = timg?.naturalHeight;
+            const sig = [measOn, s, nw, nh].join('|'); if (sig === measSig) return; measSig = sig;
+            const rec = measOn && s && nw && pageDefects().find(e => e.defect.thermoImagePath === s);
+            const m = rec ? thermalBoxes(rec.defect).measure : null;
+            for (const d of measEls) {
+                d.style.display = m ? '' : 'none'; if (!m) continue;
+                Object.assign(d.style, { left: (m.cx - m.w / 2) / nw * 100 + '%', top: (m.cy - m.h / 2) / nh * 100 + '%', width: m.w / nw * 100 + '%', height: m.h / nh * 100 + '%' });
+            }
+        }
+        if (timg) { timg.addEventListener('load', drawMeasure); setInterval(drawMeasure, 300); }
+
+        const fitBtn = box.querySelector('[data-act="fit"]');
+        if (ti < 0) fitBtn.style.display = 'none';   // RGB-only survey: no boxes
+        // on its own layer (.ak-ifit, around the image + overlay), no transition; Shift zoom works inside it as usual
+        function applyFit(){
+            const f = fitBox(), t = f ? `scale(${f.s}) translate(${-f.x * 100}%, ${-f.y * 100}%)` : '';
+            for (const img of mine) if (img.parentElement.style.transform !== t) img.parentElement.style.transform = t;
+            drawArrows();
+        }
+        const setFit = v => { fitOn = v; localStorage.setItem(FIT_KEY, String(v)); fitBtn.classList.toggle('ak-on', v); fitSig = '-'; applyFit(); };
+        fitBtn.classList.toggle('ak-on', fitOn);
+        fitBtn.addEventListener('click', () => setFit(!fitOn));
+        document.addEventListener('keydown', e => {
+            const a = document.activeElement, typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+            if (typing || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyA' || ti < 0) return;
+            e.preventDefault(); e.stopPropagation(); setFit(!fitOn);
+        }, true);
+        if (timg) { timg.addEventListener('load', () => { fitSig = '-'; applyFit(); }); setInterval(applyFit, 300); }   // new anomaly
+        applyFit();
+        const setZoom = i => {
+            zi = (i + ZOOMS.length) % ZOOMS.length;
+            zoomBtn.textContent = ZOOMS[zi] + 'x';
+            localStorage.setItem(ZOOM_KEY, ZOOMS[zi]);
+            applyZoom();
+        };
+        setZoom(zi);
+        zoomBtn.addEventListener('click', () => setZoom(zi + 1));
+        for (const img of mine) {
+            const wrap = img.parentElement;
+            wrap.addEventListener('mousemove', e => {
+                const r = wrap.getBoundingClientRect();
+                at.set(img, [(e.clientX - r.left) / r.width * 100, (e.clientY - r.top) / r.height * 100]);
+                shift = e.shiftKey; applyZoom();
+            });
+            wrap.addEventListener('mouseleave', () => applyZoom());
+            wrap.addEventListener('wheel', e => {
+                if (!e.shiftKey) return;
+                e.preventDefault();
+                const d = e.deltaY || e.deltaX;                  // Shift turns vertical wheel into deltaX on some browsers
+                setZoom(Math.max(0, Math.min(ZOOMS.length - 1, zi + (d < 0 ? 1 : -1))));
+            }, { passive: false });
+        }
+        // capture on window so page handlers that stop key events can't swallow Shift
+        W.addEventListener('keydown', e => { if (e.key === 'Shift' && !shift) { shift = true; applyZoom(); } }, true);
+        W.addEventListener('keyup', e => { if (e.key === 'Shift') { shift = false; applyZoom(); } }, true);
+        W.addEventListener('blur', () => { shift = false; applyZoom(); });
+
+        // ---------- image size (corner handle) ----------
+        let imgW = parseFloat(localStorage.getItem(SIZE_KEY)) || DEFAULT_IMG_W;
+
+        function chrome(){ // floater size minus the images themselves (header, padding, gaps)
+            const { cols, rows } = cells();
+            if (!box.offsetWidth) return { w: 16 + 6 * (cols - 1), h: 52 + 6 * (rows - 1) };
+            return { w: box.offsetWidth - cols * imgW, h: box.offsetHeight - rows * Math.round(imgW * ASPECT) };
+        }
+
+        let panelWatched = false;
+        function minImgW(){
+            const panel = document.querySelector('.ak-panel');
+            if (panel && !panelWatched) { new ResizeObserver(() => setImgW(imgW)).observe(panel); panelWatched = true; }
+            if (!MATCH_PANEL_H || !isH() || !panel || !panel.classList.contains('ak-h') || !panel.offsetHeight) return MIN_IMG_W;
+            return Math.max(MIN_IMG_W, (panel.offsetHeight - chrome().h) / ASPECT);   // floater height = panel height
+        }
+        function maxImgW(){ // biggest size that still fits the window in the current layout
+            const { cols, rows } = cells(), c = chrome();
+            const byW = (innerWidth - 2 * EDGE_MARGIN - c.w) / cols;
+            const byH = (innerHeight - place.topLimit() - EDGE_MARGIN - c.h) / rows / ASPECT;
+            return Math.min(byW, byH);
+        }
+        function setImgW(w){
+            const lo = minImgW(), hi = Math.max(lo, maxImgW());
+            imgW = Math.round(Math.max(lo, Math.min(w, hi)));
+            box.style.setProperty('--w', imgW + 'px');
+            box.style.setProperty('--h', Math.round(imgW * ASPECT) + 'px');
+            localStorage.setItem(SIZE_KEY, imgW);
+            requestAnimationFrame(clamp);
+        }
+
+        let resize = null;
+        box.querySelector('.ak-iresize').addEventListener('mousedown', e => {
+            if (e.button) return;
+            resize = { x: e.clientX, y: e.clientY, w: imgW };
+            e.preventDefault(); e.stopPropagation();
+        });
+        document.addEventListener('mousemove', e => {
+            if (!resize) return;
+            const { cols, rows } = cells();
+            const byX = resize.w + (e.clientX - resize.x) / cols;
+            const byY = resize.w + (e.clientY - resize.y) / rows / ASPECT;
+            setImgW((byX + byY) / 2);   // diagonal drag: average of both directions
+        });
+        document.addEventListener('mouseup', () => { if (resize) { resize = null; clamp(); magnetNudge(); } });
+
+        // ---------- dragging + position ----------
+        const place = makePlacer(box, EDGE_MARGIN, TOP_OFFSET, false);
+        const clamp = () => { if (box.style.display !== 'none') localStorage.setItem(POS_KEY, JSON.stringify(place(box.offsetLeft, box.offsetTop))); };
+        makeDraggable(box.querySelector('.ak-ihead'), box, place, clamp);
+        addEventListener('resize', () => setImgW(imgW));
+        new ResizeObserver(clamp).observe(box);
+
+        // ---------- go ----------
+        let pos = null;
+        try { pos = JSON.parse(localStorage.getItem(POS_KEY)); } catch (_) {}
+        Object.assign(box.style, pos ? { left: pos.x + 'px', top: pos.y + 'px' } : { left: innerWidth + 'px', top: '0px' }); // first run: top-right
+        setLayout(localStorage.getItem(LAYOUT_KEY) === 'h');
+        sync();
+        return true;
+    }
+
+    whenReady(start, 200);
+}
+imageFloater();
+
+
+// =====================================================================
+// Window layouts (Map tools: "Layout n" + "Overwrite Layout"): 3 slots, each a saved arrangement of the windows
+// (position, size, wide / narrow, shown / hidden) plus the browser size and zoom it was saved at. Empty slots do nothing.
+// "Layout n" moves to the next saved slot and applies it; "Overwrite Layout" saves the current arrangement into the slot.
+// =====================================================================
+function windowLayouts(host){
+    if (!host) return;
+    const KEY = 'akLayouts', CUR_KEY = 'akLayoutCur', N = 3, NAMES = ['Alpha', 'Beta', 'Gamma'];
+    const toast = makeToast('ak-toast-bottom', 3500);
+    // default slots for a fresh browser (paste the output of akExportLayouts() here)
+    const DEFAULT_LAYOUT = { wins: { panel: { x: 622, y: 59, h: true, hidden: false }, images: { x: 8, y: 59, h: false, hidden: false, imgW: 581 },
+                  tools: { x: 1643, y: 59, h: true, hidden: false }, qa: { x: 1374, y: 788, h: false, hidden: false, width: 530 } },
+          stack: ['tools', 'qa', 'panel'], panelSize: { w: 1010, noteH: 37, foldH: false, foldV: true }, anchor: { x: 315, y: -20 },
+          vw: 1912, vh: 996, zoom: 100, at: '2026-12-03T15:49:49.092Z' };
+    const DEFAULT_SLOTS = [0, 1, 2].map(() => JSON.parse(JSON.stringify(DEFAULT_LAYOUT)));   // Alpha in all three
+    let slots = []; try { slots = JSON.parse(localStorage.getItem(KEY)) || DEFAULT_SLOTS.slice(); } catch (_) { slots = DEFAULT_SLOTS.slice(); }
+    let cur = Math.min(N, Math.max(1, +localStorage.getItem(CUR_KEY) || 1));
+    const [cyc, save] = [host.querySelector('[data-act="layoutcycle"]'), host.querySelector('[data-act="layoutsave"]')];
+    const label = () => {
+        cyc.textContent = `Layout ${NAMES[cur - 1]}${slots[cur - 1] ? '' : ' (empty)'}`; cyc.classList.toggle('ak-empty', !slots[cur - 1]);
+        cyc.title = `Change to layout ${NAMES[cur % N]}`;
+        save.title = `Overwrite ${NAMES[cur - 1]} with the current layout`;
+    };
+
+    // the windows: element, wide / narrow, shown / hidden, size
+    const WINS = [
+        { id: 'panel',  sel: '.ak-panel', pos: 'akPanelPos' },
+        { id: 'images', sel: '.ak-imgs',  pos: 'akImgPos',   api: () => W.akImageFloater },
+        { id: 'tools',  sel: '.ak-tools', pos: 'akToolsPos', api: () => W.akTools },
+        { id: 'qa',     sel: '.ak-qaw',   pos: 'akQAPos',    api: () => W.akQA },
+    ];
+    function snapshot(){
+        const wins = {};
+        for (const w of WINS) {
+            const el = document.querySelector(w.sel);
+            if (!el) continue;
+            wins[w.id] = { x: el.offsetLeft, y: el.offsetTop, h: el.classList.contains('ak-h'),
+                hidden: w.api ? !!w.api()?.isHidden() : false,
+                imgW: w.id === 'images' ? W.akImageFloater?.getW?.() : undefined,
+                width: w.id === 'qa' ? el.offsetWidth : undefined };
+        }
+        // stacking order (bottom -> top) as window ids
+        const stack = stackOrder.map(el => WINS.find(w => el.matches(w.sel))?.id).filter(Boolean);
+        return { wins, stack, panelSize: W.akPanelSize?.get(), anchor: W.akAnchor?.() || null, vw: innerWidth, vh: innerHeight, zoom: Math.round(devicePixelRatio * 100), at: new Date().toISOString() };
+    }
+    function apply(s){
+        for (const w of WINS) {
+            const v = s.wins[w.id], el = document.querySelector(w.sel);
+            if (!v || !el) continue;
+            const api = w.api?.(), wasHidden = !!api?.isHidden();
+            localStorage.setItem(w.pos, JSON.stringify({ x: v.x, y: v.y }));
+            if (api && !wasHidden && v.hidden) { api.toggle(); continue; }                         // going: slides out from where it is
+            if (el.classList.contains('ak-h') !== v.h) el.querySelector('[data-act="layout"]')?.click();   // wide / narrow
+            if (v.imgW) W.akImageFloater?.setW?.(v.imgW);                                           // image size
+            if (v.width) { el.style.width = v.width + 'px'; localStorage.setItem('akQAW', String(v.width)); }   // QA width
+            if (api && wasHidden && !v.hidden) {                                                     // coming: placed, then slides in
+                Object.assign(el.style, { left: v.x + 'px', top: v.y + 'px' });
+                api.toggle();
+            } else if (!v.hidden) akGlideTo(el, v.x, v.y);                                           // staying: glides to its spot
+            else Object.assign(el.style, { left: v.x + 'px', top: v.y + 'px' });
+        }
+        if ('anchor' in s) W.akSetAnchor?.(s.anchor);   // the magnet's drone spot
+        if (s.panelSize) W.akPanelSize?.set(s.panelSize);   // panel width / note height / folded section 3 (eased)
+        for (const id of s.stack || []) { const sel = WINS.find(w => w.id === id)?.sel, el = sel && document.querySelector(sel); if (el) raiseWindow(el); }   // which window is in front
+        dispatchEvent(new Event('resize'));   // every window re-checks it's on screen
+    }
+    function mismatch(s){
+        const z = Math.round(devicePixelRatio * 100), diffs = [];
+        if (Math.abs(s.vw - innerWidth) > 20 || Math.abs(s.vh - innerHeight) > 20) diffs.push(`window ${s.vw}×${s.vh} (now ${innerWidth}×${innerHeight})`);
+        if (s.zoom !== z) diffs.push(`zoom ${s.zoom}% (now ${z}%)`);
+        return diffs;
+    }
+
+    cyc.addEventListener('click', () => {
+        // always step 1 -> 2 -> 3 -> 1; a saved slot is applied, an empty one changes nothing
+        cur = cur % N + 1; localStorage.setItem(CUR_KEY, String(cur)); label();
+        const s = slots[cur - 1];
+        if (!s) { toast(`Layout ${NAMES[cur - 1]} is empty - arrange the windows, then Overwrite Layout`); return; }
+        apply(s);
+        const d = mismatch(s);
+        toast(`Layout ${NAMES[cur - 1]}` + (d.length ? ` - saved at ${d.join(', ')}: things may not line up` : ''), d.length ? RED : undefined);
+    });
+    save.addEventListener('click', () => {
+        slots[cur - 1] = snapshot();
+        localStorage.setItem(KEY, JSON.stringify(slots));
+        label();
+        toast(`Saved the current windows to Layout ${NAMES[cur - 1]}`);
+    });
+    // console: akExportLayouts() copies the three saved slots (Alpha, Beta, Gamma) as JSON to the clipboard
+    W.akExportLayouts = () => {
+        const json = JSON.stringify(slots, null, 2);
+        try { copy(json); console.log('Layouts copied to the clipboard'); } catch (_) {
+            navigator.clipboard?.writeText(json).then(() => console.log('Layouts copied to the clipboard'), () => console.log(json));
+        }
+        return json;
+    };
+    label();
+}
+
+// =====================================================================
+// Map tools floater: the page's loose map controls (analyst toggles, FlyBy, Hierarchy, Layers, Anomaly Key,
+//   Module Counter) are MOVED into one draggable window. The page's own elements and click handlers are kept,
+//   so everything works as before (incl. our zone-bounds / magnet hooks). Anything not found stays where it was.
+// =====================================================================
+function mapTools(){
+    // ---- settings ----
+    const EDGE_MARGIN = 8, TOP_OFFSET = 'auto';
+    const POS_KEY = 'akToolsPos', LAYOUT_KEY = 'akToolsLayout', HIDDEN_KEY = 'akToolsHidden';
+    // [selector, slot]  buttons = icon rows, sections = collapsible panels
+    const PARTS = [
+        ['.leaflet-control-analystLayer', 'buttons'],
+        ['.leaflet-control-flyByToolbar', 'buttons'],
+        ['.leaflet-control-hierarchy', 'sections'],
+        ['.leaflet-control-layers-panel', 'sections'],
+        ['.leaflet-control-legend', 'sections'],
+        ['.leaflet-control-module-counter', 'head'],        // title bar, next to the layout switch
+    ];
+    // ------------------
+
+    let box = null, hidden = localStorage.getItem(HIDDEN_KEY) === 'true';
+
+    function build(){
+        box = document.createElement('div');
+        box.className = 'ak-tools';
+        box.innerHTML = `
+          <div class="ak-ihead">
+            <span>Map tools</span><span></span>
+            <div class="ak-ibtns"><button type="button" data-act="layout" title="Stacked / side by side"><i class="fa fa-exchange"></i></button></div>
+          </div>
+          <div class="ak-tbody"><div class="ak-tslot" data-slot="buttons"></div><div class="ak-tslot" data-slot="sections"></div>
+            <div class="ak-tlayout"><button type="button" data-act="layoutcycle"></button><button type="button" data-act="layoutsave">Overwrite Layout</button></div></div>`;
+        document.body.appendChild(box);
+
+        const setLayout = h => {
+            box.classList.toggle('ak-h', h);
+            box.querySelector('[data-act="layout"]').classList.toggle('ak-on', h);
+            localStorage.setItem(LAYOUT_KEY, h ? 'h' : 'v');
+            requestAnimationFrame(clamp);
+        };
+        box.querySelector('[data-act="layout"]').addEventListener('click', () => setLayout(!box.classList.contains('ak-h')));
+        box.querySelector('[data-act="compass"]')?.addEventListener('click', () => W.akCompass?.open());
+
+        // base layer: the page just cycles layers (no on/off class); shade it when a non-default base is showing
+        const syncBase = () => { const b = document.getElementById('baseLayer'), lc = pageSolarGain()?.layerControl;
+            if (b && lc) b.classList.toggle('ak-on', (lc._currentBase || 0) !== 0); };
+        box.addEventListener('click', () => setTimeout(syncBase, 0));
+        setInterval(syncBase, 2000);   // restored preferences on load
+        // ---- popovers ----
+        // Hierarchy / Layers open on hover and close when the mouse leaves (header + list). Clicking the header pins it
+        // open (highlighted) until clicked again. One popover at a time. All open / close goes through the page's toggles.
+        const HOVER_SEL = '.leaflet-control-hierarchy, .leaflet-control-layers-panel, .leaflet-control-legend, .ak-rckey';
+        const LEAVE_MS = 250;                                  // grace to cross the gap between header and list
+        let internal = false;
+        const toggleSec = sec => { internal = true; try { sec.querySelector(':scope > h4')?.click(); } finally { internal = false; } };
+        const closeSec = sec => { if (!sec.classList.contains('collapsed')) toggleSec(sec); sec.classList.remove('ak-hoveropen', 'ak-pinned'); };
+        function closeOthers(mine){
+            for (const c of box.querySelectorAll('.info')) if (c !== mine) closeSec(c);
+            const mc = box.querySelector('.leaflet-control-module-counter.expanded');
+            if (mc && mc !== mine) mc.querySelector('.module-counter-close-btn')?.click();
+        }
+        box.addEventListener('click', e => {
+            if (internal) return;
+            const opener = e.target.closest('.info > h4, .module-counter-toggle');
+            if (!opener) return;
+            const mine = opener.closest('.leaflet-control');
+            if (mine.matches('.info')) {
+                if (mine.classList.contains('ak-hoveropen')) {          // open from hover: click pins it (don't toggle shut)
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    mine.classList.remove('ak-hoveropen'); mine.classList.add('ak-pinned');
+                    return;
+                }
+                if (mine.classList.contains('collapsed')) { closeOthers(mine); mine.classList.add('ak-pinned'); }   // page opens it
+                else mine.classList.remove('ak-pinned');                                                       // page closes it
+                return;
+            }
+            closeOthers(mine);                                        // module counter
+        }, true);
+        box.addEventListener('mouseover', e => {
+            const sec = e.target.closest?.(HOVER_SEL);
+            if (!sec || sec.contains(e.relatedTarget)) return;
+            clearTimeout(sec._akLeave);
+            if (!sec.classList.contains('collapsed')) return;          // already open (pinned or hover)
+            // something is clicked open (a pinned list or the module counter): it wins, hovering doesn't open others
+            if (box.querySelector('.info.ak-pinned, .leaflet-control-module-counter.expanded')) return;
+            closeOthers(sec);
+            toggleSec(sec);
+            sec.classList.add('ak-hoveropen');
+        });
+        box.addEventListener('mouseout', e => {
+            const sec = e.target.closest?.(HOVER_SEL);
+            if (!sec || sec.contains(e.relatedTarget) || !sec.classList.contains('ak-hoveropen')) return;
+            clearTimeout(sec._akLeave);
+            sec._akLeave = setTimeout(() => { if (sec.classList.contains('ak-hoveropen') && !sec.matches(':hover')) closeSec(sec); }, LEAVE_MS);
+        });
+
+        const place = makePlacer(box, EDGE_MARGIN, TOP_OFFSET, false);
+        // popovers open toward the screen centre: upward if the floater sits in the lower half, right-aligned in the right half
+        const aim = () => { const r = box.getBoundingClientRect();
+            box.classList.toggle('ak-up', r.top + r.height / 2 > innerHeight / 2);
+            box.classList.toggle('ak-left', r.left + r.width / 2 > innerWidth / 2); };
+        const clamp = () => { if (box.style.display !== 'none') { localStorage.setItem(POS_KEY, JSON.stringify(place(box.offsetLeft, box.offsetTop))); aim(); } };
+        makeDraggable(box.querySelector('.ak-ihead'), box, place, clamp);
+        addEventListener('resize', clamp);
+        new ResizeObserver(clamp).observe(box);   // sections expanding
+
+        let pos = null;
+        try { pos = JSON.parse(localStorage.getItem(POS_KEY)); } catch (_) {}
+        Object.assign(box.style, pos ? { left: pos.x + 'px', top: pos.y + 'px' } : { left: EDGE_MARGIN + 'px', top: '0px' });   // first run: top-left
+        setLayout(localStorage.getItem(LAYOUT_KEY) === 'h');
+        box.style.display = hidden ? 'none' : '';
+    }
+
+    // move any part that isn't in the floater yet (also picks up controls the page re-creates later)
+    function adopt(){
+        let found = 0;
+        for (const [sel, slot] of PARTS) {
+            const el = document.querySelector(sel);
+            if (!el) continue;
+            found++;
+            if (box.contains(el)) continue;
+            if (slot === 'head') { el.classList.add('ak-nodrag'); box.querySelector('.ak-ihead .ak-ibtns').insertBefore(el, box.querySelector('.ak-ihead [data-act="layout"]')); }   // (clicks don't drag the window)
+            else box.querySelector(`[data-slot="${slot}"]`).appendChild(el);
+        }
+        // rotate button: in the FlyBy row, right after the magnet (they're alike)
+        const track = box.querySelector('#flyByTrack');
+        if (track && !box.querySelector('.btn[data-act="compass"]')) {
+            const rb = document.createElement('button');
+            rb.type = 'button'; rb.className = 'btn btn-default'; rb.dataset.act = 'compass'; rb.title = 'Rotate the map';
+            rb.innerHTML = '<i class="fa fa-repeat fa-fw"></i>';
+            rb.addEventListener('click', e => { e.preventDefault(); W.akCompass?.open(); });
+            track.after(rb);
+        }
+        const secs = box.querySelector('[data-slot="sections"]');
+        if (rcKey && secs.lastElementChild !== rcKey) secs.appendChild(rcKey);   // always last (below / next to Anomaly Key)
+        hookLegend();
+        return found;
+    }
+
+    // key rows (both keys): [swatch] name ............ count
+    const escK = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    const keyRow = (style, cls, name, count) =>
+        `<div class="ak-krow"><i class="${cls}" style="${style}"></i><span class="ak-kname">${escK(name)}</span><span class="ak-rcn">${count ?? ''}</span></div>`;
+
+    // Anomaly Key (the page's legend): renamed, rows rebuilt with counts each time it opens.
+    // The page's rows are read once: <i style=colour> Name<br>
+    let legendRows = null;
+    function fillLegend(lg){
+        const list = lg.querySelector('.legend-list');
+        if (!list) return;
+        if (!legendRows) {
+            legendRows = [];
+            for (const i of list.querySelectorAll('i')) {
+                let name = '', n = i.nextSibling;
+                while (n && n.nodeName !== 'BR' && n.nodeName !== 'I') { name += n.textContent; n = n.nextSibling; }
+                legendRows.push({ style: i.getAttribute('style') || '', cls: i.className, name: name.trim() });
+            }
+        }
+        // counts: unique anomalies per defect type name; modules with more than one anomaly for the multi-defect row
+        const typeName = {};
+        for (const o of document.getElementById('defectTypeFilter')?.options || []) if (!o.value.startsWith('status:')) typeName[o.value] = o.text.trim();
+        const byName = new Map(); let multi = 0;
+        for (const e of pageDefects()) {
+            const n = typeName[e.defect.defectTypeId];
+            if (n) { if (!byName.has(n)) byName.set(n, new Set()); byName.get(n).add(e.num); }
+        }
+        for (const m of Object.values(pageSolarGain()?.modules.dbIndex || {})) if (m.properties?.defects?.length > 1) multi++;
+        list.innerHTML = legendRows.map(r => keyRow(r.style, r.cls, r.name,
+            r.cls.includes('multi-defect') ? multi : (byName.get(r.name)?.size || 0))).join('');
+    }
+    function hookLegend(){
+        const lg = box.querySelector('.leaflet-control-legend');
+        if (!lg || lg._akHooked) return;
+        lg._akHooked = true;
+        const h = lg.querySelector(':scope > h4'); if (h) h.textContent = 'Key : Anomaly';
+        new MutationObserver(() => { if (!lg.classList.contains('collapsed')) fillLegend(lg); })
+            .observe(lg, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // Root Cause Key: our own section, same behaviour as the page's (hover / pin), built like the Anomaly Key.
+    // Root causes used on this site, in the same colours as the leaf mode / root cause filter, with anomaly counts.
+    let rcKey = null;
+    function buildRcKey(){
+        rcKey = document.createElement('div');
+        rcKey.className = 'ak-rckey info leaflet-control collapsed';
+        rcKey.innerHTML = '<h4>Key : Root Cause</h4><div class="ak-rckey-list" style="display: none;"></div>';
+        const list = rcKey.querySelector('.ak-rckey-list');
+        const fill = () => {
+            const groups = new Map();   // cause -> anomaly numbers (a group counts once)
+            for (const e of pageDefects()) {
+                const n = causeName(e.defect.rootCauseId);
+                if (!groups.has(n)) groups.set(n, new Set());
+                groups.get(n).add(e.num || e.ll.toString());
+            }
+            const names = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+            const pal = causePalette(names);
+            list.innerHTML = names.length
+                ? '<div class="ak-knote" title="Root cause colours are spread apart per site, so they can differ between sites">(site specific)</div>'
+                  + names.map(n => keyRow(`background:${pal[n]}`, '', n, groups.get(n).size)).join('')
+                : '<span style="opacity:.6">No anomalies loaded</span>';
+        };
+        rcKey.querySelector('h4').addEventListener('click', () => {   // same toggle as the page's sections
+            const open = rcKey.classList.contains('collapsed');
+            if (open) fill();
+            rcKey.classList.toggle('collapsed', !open);
+            list.style.display = open ? 'block' : 'none';
+        });
+    }
+
+    function setHidden(h){
+        hidden = h;
+        localStorage.setItem(HIDDEN_KEY, String(h));
+        if (!box) return;
+        if (h) akSlideOut(box, () => { box.style.display = 'none'; });   // slide out, then hide
+        else { box.style.display = ''; akSlideIn(box); }
+    }
+    W.akTools = { toggle: () => setHidden(!hidden), isHidden: () => hidden };
+
+    whenReady(() => {
+        if (!document.querySelector(PARTS[0][0])) return false;
+        build();
+        buildRcKey();
+        windowLayouts(box.querySelector('.ak-tlayout'));
+        adopt();
+        setInterval(adopt, 2000);   // late / re-created controls
+        return true;
+    }, 300, 60000);
+}
+mapTools();
+paneToggles();
+
+// =====================================================================
+// Layers panel: extra on / off switches at the bottom for every map pane the page doesn't let you toggle
+//   (SolarGain table / defect panes, our own block / zone / order panes ...). Found at run time, so new panes
+//   show up by themselves. Off = hidden (display: none), remembered in localStorage.
+// =====================================================================
+function paneToggles(){
+    const KEY = 'akPaneOff', SKIP = new Set(['mapPane', 'tilePane', 'popupPane', 'tooltipPane', 'shadowPane', 'markerPane', 'overlayPane']);
+    const NAMES = { akBlockPane: 'Block move marks', akZonePane: 'Zone outlines', akOrderPane: 'Anomaly order', sgDefectPane: 'Defects',
+        sgTablePane: 'Tables', sgTablelinePane: 'TableLines', sgRegisterPane: 'TableRegister' };
+    const USEFUL = ['sgTablePane', 'sgTablelinePane', 'sgRegisterPane', 'sgDefectPane', 'sgSelectionPane'];   // in this order
+    let off; try { off = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (_) { off = new Set(); }
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...off])); } catch (_) {} };
+    const label = n => NAMES[n] || n.replace(/Pane$/, '').replace(/^(sg|ak)(?=[A-Z])/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+    const panes = () => Object.entries(akMap?.getPanes?.() || {}).filter(([n]) => !SKIP.has(n));
+    const apply = () => { for (const [n, el] of panes()) el.style.display = off.has(n) ? 'none' : ''; };
+    function draw(){
+        // inside the page's own layers list, under its layers (same row markup); re-added if the page redraws the list
+        const host = document.querySelector('.leaflet-control-layers-panel .layers-list'); if (!host || !akMap) return;
+        document.querySelectorAll('.ak-panes').forEach(s => { if (s.parentNode !== host) s.remove(); });
+        let sec = host.querySelector('.ak-panes');
+        if (!sec) {
+            sec = document.createElement('div'); sec.className = 'ak-panes';
+            sec.addEventListener('change', e => { const n = e.target.dataset.pane; if (!n) return; e.stopPropagation(); e.target.checked ? off.delete(n) : off.add(n); save(); apply(); });
+            host.appendChild(sec);
+        }
+        const list = panes(), key = list.map(([n]) => n).join(',');
+        if (sec.dataset.key !== key) {
+            sec.dataset.key = key;
+            const row = ([n]) => `<label class="layer-option" title="${n}"><input type="checkbox" data-pane="${n}"${off.has(n) ? '' : ' checked'}> <span>${label(n)}</span></label>`;
+            const useful = USEFUL.map(n => list.find(([m]) => m === n)).filter(Boolean), extra = list.filter(([n]) => !USEFUL.includes(n));
+            sec.innerHTML = (useful.length ? '<div class="ak-lgrp">Useful</div>' + useful.map(row).join('') : '')
+                + (extra.length ? '<div class="ak-lgrp">Extra</div>' + extra.map(row).join('') : '');
+        }
+        if (!host.querySelector(':scope > .ak-lgrp')) host.insertAdjacentHTML('afterbegin', '<div class="ak-lgrp">Default</div>');   // the page's own layers
+        if (sec !== host.lastElementChild) host.appendChild(sec);
+        apply();
+    }
+    whenReady(() => { if (!akMap || !document.querySelector('.leaflet-control-layers-panel')) return false; draw(); setInterval(draw, 3000); return true; }, 300, 60000);
+}
+
+// both the anomaly panel and Map tools wide: they're nearly the same height, so the panel is stretched to match exactly
+// (only ever made taller, by the few px it's short)
+function matchPanelHeight(){
+    const MAX_STRETCH = 40;   // px: bigger differences are real layout differences, leave them
+    whenReady(() => {
+        const panel = document.querySelector('.ak-panel'), tools = document.querySelector('.ak-tools');
+        if (!panel || !tools) return false;
+        const fit = () => {
+            panel.style.minHeight = '';
+            const both = panel.classList.contains('ak-h') && tools.classList.contains('ak-h') && tools.offsetHeight;
+            const d = both ? tools.offsetHeight - panel.offsetHeight : 0;
+            if (d > 0 && d <= MAX_STRETCH) panel.style.minHeight = tools.offsetHeight + 'px';
+        };
+        const ro = new ResizeObserver(() => requestAnimationFrame(fit));
+        ro.observe(tools);
+        new MutationObserver(fit).observe(panel, { attributes: true, attributeFilter: ['class'] });
+        new MutationObserver(fit).observe(tools, { attributes: true, attributeFilter: ['class', 'style'] });
+        fit();
+        return true;
+    }, 500, 60000);
+}
+matchPanelHeight();
+
+
+// =====================================================================
+// QA window (tick button on the panel): a floater holding a grid. The grid is drawn from a model, so rows / columns
+// can later be added, hidden, collapsed or grown without touching the DOM code:
+//   model = { cols: [{ id, label, hidden? }], rows: [{ id, label, hidden?, cells: { colId: text | { text, cls, title } } }] }
+// Console / later features: akQA.setModel(model), akQA.model(), akQA.render()
+// =====================================================================
+function qaWindow(){
+    // ---- settings ----
+    const EDGE_MARGIN = 8, TOP_OFFSET = 'auto';
+    const POS_KEY = 'akQAPos', HIDDEN_KEY = 'akQAHidden', WIDTH_KEY = 'akQAW';
+    let COL_W = 84, ROWHEAD_W = 87;     // px per anomaly column / row-label column (narrower in shorthand mode)
+    const COL_W_LONG = 84, ROWHEAD_LONG = 87, COL_W_SHORT = 42, ROWHEAD_SHORT = 56;   // 12px text
+    const GRID_PAD = 8 + 2;             // grid's right padding (no left padding: nothing shows beside the row labels), plus borders
+    const PEEK = 14;                    // px of the previous / next anomaly shown at each edge
+    const SORT_W = 27;                  // sort-button column (left of the row labels): square, one row high
+    const DEFAULT_W = SORT_W + ROWHEAD_W + 6 * COL_W + GRID_PAD + 4, MIN_W = SORT_W + ROWHEAD_W + COL_W + 2 * PEEK + GRID_PAD + 4;   // min: one long-hand column (= two in shorthand); COL_W is the long width here
+    // ------------------
+
+    // grid: one column per anomaly number on the site (from the page's data), rows a-f, cells empty for now
+    let model = {
+        cols: [],
+        rows: [['a', 'Defect Type', 'Type'], ['b', 'Root Cause', 'RC'], ['c', 'Peak Temp', 'Peak'], ['d', 'Ref Temp', 'Ref'], ['e', 'Gradient', 'Grad'], ['f', 'Irradiance', 'EC'],
+               ['g', 'Age', 'Age'],   // last modified (or created) time
+               ['h', 'Modified By', 'By'],   // user id of that change; "(you)" for the signed-in user
+               ['i', 'Ref Box Size', 'RefS'],   // reference measure box on the thermal image: w x h px (None = no box)
+               ['j', 'Box Size (Avg)', 'BoxS'],   // regular (snip) boxes on the thermal image: average w x h px
+               ['k', 'Box Count Diff', 'BoxDiff'],   // AutoMap modules in the group - thermal regular boxes (0 = good)
+               ['l', 'Reference box distance', 'RefDist'],   // px from the ref box centre to the regular boxes' average centre (thermal)
+               ['m', 'Snip To Screen Centre Distance', 'SnipDist'],   // px from the ref / boxes midpoint to the image centre (thermal)
+              ]
+            .map(([id, label, short]) => ({ id, label, short, cells: {} })),
+    };
+    let box = null, hidden = localStorage.getItem(HIDDEN_KEY) !== 'false';   // closed until opened once
+    let offset = 0;   // first column shown (the mouse wheel moves it)
+    let focusId = null;   // anomaly number of the focused / last focused anomaly: its column is outlined
+    let keepPlace = null;  // anomaly opened by clicking its number: keep its column where it is
+    const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+    // columns from the site's anomalies (unique anomaly numbers, ascending); rebuilt when the set changes
+    let colSig = '';
+    function loadCols(){
+        const nums = [...new Set(pageDefects().map(e => +e.num).filter(Number.isFinite))].sort((a, b) => a - b);
+        const sig = nums.join(',');
+        if (sig === colSig) return false;
+        colSig = sig;
+        const old = new Map(model.cols.map(c => [c.id, c]));
+        model.cols = nums.map(n => old.get(String(n)) || { id: String(n), label: String(n) });   // keep per-column state
+        return true;
+    }
+
+
+    // per column: in another zone than the selected one? left out by the filters? (dimmed, or hidden by the title buttons)
+    let hideFilt = localStorage.getItem('akQAHideFilt') === 'true';
+    let sortSel = new Set(); try { sortSel = new Set(JSON.parse(localStorage.getItem('akQASort')) || []); } catch (_) {}   // rows picked in the sort column
+    let sortDesc = new Set(); try { sortDesc = new Set(JSON.parse(localStorage.getItem('akQASortDesc')) || []); } catch (_) {}   // of those, the reversed ones
+    let heatMode =localStorage.getItem('akQAHeat') === 'true';      // colour numbers per row (cyan -> green)
+    let flagMode = +localStorage.getItem('akQAFlagMode') || (localStorage.getItem('akQAErrsOnly') === 'true' ? 1 : 0);   // ! button: 0 all, 1 errors, 2 errors + warnings
+    let errNums = new Set(), warnNums = new Set(), okNums = new Set(), okErrNums = new Set(), okWarnNums = new Set();   // anomaly numbers: open error / warning / marked okay (from an error / a warning)
+    const OK_KEY = 'akQAOk:' + FRAME.survey;   // cells marked okay (click), per survey: "num|row|value" (a changed value is checked again)
+    let okSet = new Set(); try { okSet = new Set(JSON.parse(localStorage.getItem(OK_KEY)) || []); } catch (_) {}
+    const okKey = (num, rid, c) => `${num}|${rid}|${c.full ?? c.text}`;
+    let flags = new Map(), flagsAt = 0;
+    function colFlags(){
+        if (Date.now() - flagsAt < 500) return flags;
+        const zoneSel = document.getElementById('selectedZone')?.value;
+        const zone = zoneSel && zoneSel !== '-1' ? (document.getElementById('zoneId')?.textContent || '').trim() : '';
+        const filt = !!W.akFilter?.active();
+        const f = new Map();   // num -> { other, out, d }  (a group counts as in the zone / matching if any of its modules is)
+        const all = pageDefects();
+        for (const e of all) {
+            const x = f.get(e.num) || { other: true, out: true, d: e.defect };
+            if (!zone || !e.zone || e.zone === zone) x.other = false;
+            if (!filt || W.akFilter.match(e.defect)) x.out = false;
+            if ((+e.defect.defectNumSubRef || 0) < (+x.d.defectNumSubRef || 0)) x.d = e.defect;   // group: its first module
+            f.set(e.num, x);
+        }
+        flags = f; flagsAt = Date.now();
+        try { fillRows(f, all); } catch (e) { console.warn('[ak] List Check: rows failed', e); }   // the list still draws with what it has
+        return f;
+    }
+
+
+
+    // ---- shorthand (the ab button): long names -> the team's shorthand; hover a cell for the full name ----
+    const SHORTHAND = {
+        'Hot Spot': 'HS', 'Multiple Hot Cells': 'MHC', 'Heated Substring': 'HSS', 'Heated Substring x2': 'HSSx2', 'Heated Substring * 2': 'HSSx2',
+        'Heated Junction Box': 'HJB', 'Heated Module': 'HM', 'Heated Modules': 'HM', 'Missing Module': 'MM', 'Missing Modules': 'MM',
+        'Root Cause': 'RC', 'Arboreal Shading': 'Arb', 'Permanent Shading': 'Perm', 'Inter-Row Shading': 'IRS',
+        'Potential-Induced Degradation': 'PID', 'Last Known Reference': 'LKR', 'Electrical Hierarchy': 'EH', 'Overview Flight': 'OV',
+        'Visual Footage': 'RGB', 'Ground Sampling Distance': 'GSD', 'SolarGain': 'SG', 'Client Layout Drawing': 'CAD', 'Double Analysis': 'DA',
+        'Combiner Box': 'CB', 'Inverter': 'INV', 'Junction Box': 'JB', 'Non-Identifiable Cause': 'NIC',
+        'Delamination': 'Delam', 'Damaged Module': 'Dmg', 'Damaged Modules': 'Dmg', 'Visual': 'VIS',   // "String - X" -> "Str-" + X's shorthand (shortName)
+        'Combiner Box-Level Anomaly': 'CB Anomaly', 'Combiner box-level anomaly': 'CB Anomaly', 'Inverter-Level Anomaly': 'INV Anomaly',
+        'Inverter-level anomaly': 'INV Anomaly', 'String-Level Anomaly': 'String Anomaly', 'String-level Anomaly': 'String Anomaly',
+        'Missing By Design': 'MBD', 'Unknown': 'Unk', 'Visual Anomaly': 'VIS', 'Tracker Failure': 'Tracker', 'Soiling': 'Soil',
+        'Edge of Frame Potential PID': 'Edge PID', 'Spotty Patterned Potential PID': 'Spotty PID', 'Three-Pronged Potential PID': 'Three-Pronged PID',
+    };
+    const SHORT_LC = Object.fromEntries(Object.entries(SHORTHAND).map(([k, v]) => [k.toLowerCase(), v]));   // match regardless of case
+    const shortName = s => { const t = String(s || '').trim(), m = t.match(/^String\s*-\s*(.+)$/i);
+        return SHORT_LC[t.toLowerCase()] || (m ? 'Str-' + shortName(m[1]) : s); };   // String - Damaged Module -> Str-Dmg
+    let shortMode = localStorage.getItem('akQAShort') === 'true';
+    // collapsed rows (click a row label); saved
+    let visRows = +localStorage.getItem('akQARows') || 6;   // rows shown before the list scrolls (bottom drag bar)
+    const ROW_H = 27;   // starting guess for a normal row's height; measured after each draw
+    let rowH = ROW_H, rowsCollapsed = 0, runsCollapsed = 0;
+    let collapsed = new Set(); try { collapsed = new Set(JSON.parse(localStorage.getItem('akQACollapsed')) || []); } catch (_) {}
+    // ---- QA rules ----
+    // test(values) -> the row ids to flag, or nothing if the anomaly passes. values: { type, cause, peak, ref, grad, ec }
+    // (rows: a type, b cause, c peak, d ref, e gradient, f irradiance)
+    const has = x => !isNaN(x);
+    // thin film sites (TF button, saved per survey): Hot Spot / MHC minimum gradient is 3 instead of 4
+    const TF_KEY = 'akQAThinFilm:' + FRAME.survey;
+    let thinFilm = localStorage.getItem(TF_KEY) === 'true';
+    let sdOn = localStorage.getItem('akQASD') !== 'false';   // SD button: outlier warnings (on by default)
+    const hsMin = () => thinFilm ? 3 : 4;
+    const QA_RULES = [
+        { msg: 'No reference box (only Visual / Missing Module go without one)',
+          test: v => v.type && !/visual|missing module/i.test(v.type) && !v.refBox && ['i'] },
+        { get msg(){ return `Hot Spot / Multiple Hot Cells: gradient under ${hsMin()}${thinFilm ? ' (thin film)' : ''}`; },
+          test: v => (v.type === 'Hot Spot' || v.type === 'Multiple Hot Cells') && has(v.grad) && v.grad < hsMin() && ['e'] },
+        { msg: 'Heated Junction Box: gradient under 7',
+          test: v => v.type === 'Heated Junction Box' && has(v.grad) && v.grad < 7 && ['e'] },
+        { msg: 'Missing Module / Tracker / Visual: peak and ref should be 0',
+          test: v => ['Missing Module', 'Tracker', 'Visual'].includes(v.type)
+              && [has(v.peak) && v.peak !== 0 && 'c', has(v.ref) && v.ref !== 0 && 'd'].filter(Boolean) },
+    ];
+    // rows filled from each anomaly's record: a = defect type, b = root cause, in the same colours as the map / filters
+    // RGB-only survey: the anomaly panel has no thermal preview, or no anomaly on the site has a thermal image / temperature
+    const qaRgbOnly = all => {
+        const form = document.querySelector('.leaflet-control-anomalyForm');
+        if (form && !form.querySelector('img.thermalPreview') && form.querySelector('img.rgbPreview')) return true;
+        return all.length > 0 && !all.some(e => e.defect.thermoImagePath || parseFloat(e.defect.peakTemp));
+    };
+    function fillRows(f, all){
+        // RGB-only survey (UHD: no thermal image): only Type, Root Cause, Age and Modified By make sense; the rest are hidden and skipped
+        const rgbOnly = qaRgbOnly(all);
+        for (const r of model.rows) r.hidden = rgbOnly && !['a', 'b', 'g', 'h'].includes(r.id);
+        const typeName = {};
+        for (const o of document.getElementById('defectTypeFilter')?.options || []) if (!o.value.startsWith('status:')) typeName[o.value] = o.text.trim();
+        const pal = causePalette(all.map(e => causeName(e.defect.rootCauseId)));
+        const tint = c => c ? `background: color-mix(in srgb, ${c} 45%, var(--field));` : '';
+        const ERR_COLOUR = '#FF0000', WARN_COLOUR = '#FFA000', OK_COLOUR = '#00FF00';   // reserved, vivid in light and dark; never used by the heat colours
+        const solid = c => `background: ${c} !important; color: #000 !important;`;
+        // Modified By: who made the change Age shows (modifiedBy if the modified time is the later one, else createdBy)
+        const byCell = (d, me) => {
+            const mod = /^\d{4}/.test(d.modifiedDate || '') && !/^0000/.test(d.modifiedDate) && String(d.modifiedDate) >= String(d.createdDate || '');
+            const id = String((mod && d.modifiedBy) || d.createdBy || '');
+            if (!id) return { text: '', cls: 'ak-qanum' };
+            const you = me && id === me;
+            return { text: you ? (shortMode ? 'You' : `${id} (you)`) : id, full: you ? `${id} (you)` : id, cls: 'ak-qanum' };
+        };
+        // Age: the later of modified / created ("YYYY-MM-DD HH:MM:SS"). DD/MM/YY (HH:MM); shorthand: HH:MM today, else DD/MM
+        const ageCell = d => {
+            const t = [d.modifiedDate, d.createdDate].filter(s => /^\d{4}-\d\d-\d\d/.test(s || '') && !/^0000/.test(s)).sort().pop();
+            if (!t) return { text: '', cls: 'ak-qanum' };
+            const [, Y, M, D, h = '00', m = '00'] = t.match(/^\d\d(\d\d)-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/);
+            const now = new Date(), today = String(now.getFullYear()).slice(2) === Y && +M === now.getMonth() + 1 && +D === now.getDate();
+            const full = `${D}/${M}/${Y} (${h}:${m})`;
+            return { text: shortMode ? (today ? `${h}:${m}` : `${D}/${M}`) : full, full, sort: t, cls: 'ak-qanum' };
+        };
+        const row = id => model.rows.find(r => r.id === id);
+        const [ra, rb, rc, rd, re, rf, rg, rh, ri, rj, rk, rl, rm] = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'].map(row);
+        const groupN = new Map(); for (const e of all) groupN.set(e.num, (groupN.get(e.num) || 0) + 1);   // modules per anomaly number
+        const num_ = (v, dp) => { const x = parseFloat(v); return { text: Number.isFinite(x) ? x.toFixed(dp) : '', cls: 'ak-qanum' }; };   // plain number, right aligned
+        ra.cells = {}; rb.cells = {}; rc.cells = {}; rd.cells = {}; re.cells = {}; rf.cells = {}; rg.cells = {}; rh.cells = {}; ri.cells = {}; rj.cells = {}; rk.cells = {}; rl.cells = {}; rm.cells = {}; const me = meId();
+        const errs = new Set();
+        // every cell is worked out on its own: if one throws (odd / missing data), only that cell shows "?" (reason on
+        // hover, details in the console) and the rest carry on. A row that takes over ROW_BUDGET_MS in total this pass
+        // is skipped for the remaining anomalies ("?": too slow), so one bad calculation can't freeze the page.
+        const ROW_BUDGET_MS = 250, rowMs = {}, rowOff = new Set();
+        const badCell = msg => ({ text: '?', title: msg, cls: 'ak-qanum' });
+        const guard = (r, num, fn) => {
+            if (r.hidden) return;   // row not shown (RGB-only survey): not worked out
+            if (rowOff.has(r.id)) { r.cells[num] = badCell('Skipped: this row took too long to work out'); return; }
+            const t0 = performance.now();
+            try { const c = fn(); if (c) r.cells[num] = c; }
+            catch (e) { r.cells[num] = badCell('Couldn\'t work this out: ' + (e?.message || e)); console.warn('[ak] List Check:', r.label, 'anomaly', num, e); }
+            if ((rowMs[r.id] = (rowMs[r.id] || 0) + performance.now() - t0) > ROW_BUDGET_MS) rowOff.add(r.id);
+        };
+        const tryOr = (fn, dflt) => { try { return fn(); } catch (e) { console.warn('[ak] List Check:', e); return dflt; } };
+        for (const [num, { d }] of f) {
+            const tn = tryOr(() => typeName[d.defectTypeId] || (d.defectTypeId ? 'Type ' + d.defectTypeId : ''), '');
+            guard(ra, num, () => ({ text: shortMode ? shortName(tn) : tn, full: tn, style: tint(DEFECT_TYPE_COLOURS[d.defectTypeId]), cls: 'ak-qatxt' }));
+            const cn = tryOr(() => causeName(d.rootCauseId), '');
+            guard(rb, num, () => ({ text: shortMode ? shortName(cn) : cn, full: cn, style: tint(pal[cn]), cls: 'ak-qatxt' }));
+            // temperatures (°C) / gradient = peak - ref (the recorded deltaTm) / irradiance Ec (W/m²)
+            guard(rc, num, () => num_(d.peakTemp, 1));
+            guard(rd, num, () => num_(d.refTemp, 1));
+            guard(re, num, () => num_(d.deltaTm ?? (parseFloat(d.peakTemp) - parseFloat(d.refTemp)), 1));
+            guard(rf, num, () => num_(d.ec, 0));
+            guard(rg, num, () => ageCell(d));
+            guard(rh, num, () => byCell(d, me));
+            // box sizes: cell = area (px), hover = width x height; None sorts before 0
+            const tb = rgbOnly ? { regular: [], ref: null } : tryOr(() => thermalBoxes(d), { regular: [], ref: null }), rb_ = tb.ref;
+            guard(ri, num, () => rb_ ? { text: String(rb_.area), full: `${rb_.w}w*${rb_.h}h`, sort: String(rb_.area), cls: 'ak-qanum' } : { text: 'None', sort: '-1', cls: 'ak-qanum' });
+            guard(rj, num, () => { const rg_ = tb.regular, n_ = rg_.length, avg = k => Math.round(rg_.reduce((s, b) => s + b[k], 0) / n_);
+                return !n_ ? { text: 'None', sort: '-1', cls: 'ak-qanum' } : { text: String(avg('area')), full: `${avg('w')}w*${avg('h')}h`, sort: String(avg('area')), cls: 'ak-qanum' }; });
+            // RefDist: ref box centre to the nearest regular box centre. SnipDist: regular boxes' average centre to the image centre (px)
+            const sg = rgbOnly ? null : tryOr(() => snipGeom(d), null), R = Math.round, none = () => ({ text: 'None', sort: '-1', cls: 'ak-qanum' });
+            guard(rl, num, () => sg && sg.refDist !== null ? { text: String(R(sg.refDist)), full: `${R(sg.refDist)}px (ref ${R(sg.ref.x)},${R(sg.ref.y)} to box ${R(sg.near.x)},${R(sg.near.y)})`, sort: String(R(sg.refDist)), cls: 'ak-qanum' } : none());
+            guard(rm, num, () => sg && sg.dist !== null ? { text: String(R(sg.dist)), full: `${R(sg.dist)}px (boxes ${R(sg.reg.x)},${R(sg.reg.y)} to centre ${sg.centre.x},${sg.centre.y})`, sort: String(R(sg.dist)), cls: 'ak-qanum' } : none());
+            // box count diff: AutoMap modules in the group - thermal regular boxes. 0 good, negative error, 1+ warning
+            guard(rk, num, () => { const ca = groupN.get(num) || 1, ct = tb.regular.length, diff = ca - ct;
+                const c = { text: String(diff), full: `${diff ? 'Mismatch' : 'Match'}: Automap=${ca}, Thermal=${ct}`, cls: 'ak-qanum' };
+                if (diff < 0) { c.err = true; c.style = solid(ERR_COLOUR); c.title = `More thermal boxes than modules in the group (Automap=${ca}, Thermal=${ct})`; }
+                else if (diff > 0) { c.warn = true; c.style = solid(WARN_COLOUR); c.title = `Fewer thermal boxes than modules in the group (Automap=${ca}, Thermal=${ct})`; }
+                return c; });
+            // QA rules: flag the cells that break one (red; the reason is the cell's tooltip). Each rule on its own too.
+            const v = { type: tn, cause: cn, peak: parseFloat(d.peakTemp), ref: parseFloat(d.refTemp),
+                grad: parseFloat(d.deltaTm ?? (parseFloat(d.peakTemp) - parseFloat(d.refTemp))), ec: parseFloat(d.ec), refBox: rb_ };
+            for (const rule of QA_RULES) {
+                const bad = tryOr(() => rule.test(v), null);
+                if (!bad) continue;
+                for (const rid of bad) {
+                    const c = row(rid)?.cells[num];
+                    if (!c) continue;
+                    c.err = true; errs.add(num);
+                    c.style = solid(ERR_COLOUR);   // red, in the same style as the type / cause colours
+                    c.title = (c.title ? c.title + '\n' : '') + tryOr(() => rule.msg, 'QA rule');
+                }
+            }
+        }
+        // outliers: for each numeric row, min / max / avg / SD over the anomalies in the list (this zone, not filtered
+        // out); a value more than OUTLIER_SIGMA SDs from the average is a warning (unless already red / yellow)
+        const OUTLIER_SIGMA = 3, OUTLIER_MIN_N = 5;
+        const numOf = (rid, c) => {
+            if (rid === 'g') { const t = Date.parse(String(c.sort || '').replace(' ', 'T')); return Number.isFinite(t) ? t : null; }   // Age: by time
+            const t = c.sort ?? c.text, n = parseFloat(t); return t !== '' && t !== '-1' && Number.isFinite(n) ? n : null;
+        };
+        const fmt = (rid, v) => rid === 'g' ? new Date(v).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : (Math.round(v * 100) / 100).toString();
+        for (const r of [rc, rd, re, rf, rg, ri, rj, rl, rm]) try {   // one row's stats failing doesn't stop the others
+            const vals = [];
+            for (const [num, x] of f) { if (x.other || x.out) continue; const c = r.cells[num]; const v = c && numOf(r.id, c); if (v !== null && v !== undefined) vals.push([num, v]); }
+            r.stats = null;
+            if (vals.length < OUTLIER_MIN_N) continue;
+            const ns = vals.map(v => v[1]), avg = ns.reduce((a, b) => a + b, 0) / ns.length;
+            const sd = Math.sqrt(ns.reduce((a, b) => a + (b - avg) ** 2, 0) / ns.length);
+            r.stats = { min: Math.min(...ns), max: Math.max(...ns), avg, sd, fmt: v => fmt(r.id, v) };
+            if (!sd) continue;
+            for (const [num, v] of vals) {
+                const z = (v - avg) / sd, c = r.cells[num];
+                if (!sdOn || Math.abs(z) <= OUTLIER_SIGMA || c.err || c.warn) continue;   // SD button off: stats only, no warnings
+                c.warn = true; c.style = solid(WARN_COLOUR);
+                c.title = (c.title ? c.title + '\n' : '') + `Outlier: ${Math.abs(z).toFixed(1)} SD ${z > 0 ? 'above' : 'below'} the average (${fmt(r.id, avg)})`;
+            }
+        } catch (e) { r.stats = null; console.warn('[ak] List Check stats:', r.label, e); }
+        // marked okay (click a red / amber cell): green, no longer an error / warning. Tooltip: action, then the reason
+        const eN = new Set(), wN = new Set(), oeN = new Set(), owN = new Set();
+        for (const r of model.rows) for (const [num, c] of Object.entries(r.cells || {})) {
+            if (!c || !(c.err || c.warn)) continue;
+            const reason = c.title || '';
+            c.flag = true;
+            if (okSet.has(okKey(num, r.id, c))) { c.okFrom = c.err ? 'err' : 'warn'; (c.err ? oeN : owN).add(num); c.err = c.warn = false; c.ok = true; c.style = solid(OK_COLOUR); c.title = 'Marked okay : click to undo\n' + reason; }
+            else { c.title = 'Click to mark as okay\n' + reason; (c.err ? eN : wN).add(num); }
+        }
+        errNums = eN; warnNums = wN; okErrNums = oeN; okWarnNums = owN; okNums = new Set([...oeN, ...owN]);
+    }
+    const colOther = c => !!colFlags().get(c.id)?.other, colOut = c => !!colFlags().get(c.id)?.out;
+    // ! button modes: 0 all, 1 errors, 2 errors + warnings. Open flags of the mode keep an anomaly in the list; ones
+    // whose flags (of the mode) were all marked okay stay too, greyed (in case of a misclick). Q / E skip the greyed ones.
+    const flagOpen = id => errNums.has(id) || (flagMode === 2 && warnNums.has(id));
+    const flagOk = id => okErrNums.has(id) || (flagMode === 2 && okWarnNums.has(id));
+    const okOnly = c => flagMode && !flagOpen(c.id) && flagOk(c.id);
+    // does a cell count in the current mode? (open, or marked okay from that kind)
+    const cellInMode = c => !!c && (c.err || (flagMode === 2 && c.warn) || (c.ok && (c.okFrom === 'err' || flagMode === 2)));
+    // the columns in play: not hidden, and not removed by the title buttons
+    // the page only loads the current zone's anomalies, so other zones are left out entirely (they'd be incomplete)
+    const visCols = () => sortCols(model.cols.filter(c => !c.hidden && !colOther(c) && !(hideFilt && colOut(c)) && !(flagMode && !(colFlags(), flagOpen(c.id) || flagOk(c.id)))));
+    // sort column: columns ordered by the selected rows' values, in click order (1st = main key, 2nd breaks ties ...).
+    // Natural order: numbers by value, then text 0-9 before a-z, case-insensitive; empty cells last; ties keep anomaly order.
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const sortVal = (row, id) => { const v = row?.cells?.[id]; const t = v && typeof v === 'object' ? (v.sort ?? v.full ?? v.text) : v; return t == null ? '' : String(t).trim(); };
+    const isNum = s => /^-?\d+(\.\d+)?$/.test(s);
+    function natCmp(a, b){
+        if (a === b) return 0;
+        if (a === '') return 1; if (b === '') return -1;
+        if (isNum(a) && isNum(b)) return parseFloat(a) - parseFloat(b);
+        if (isNum(a)) return -1; if (isNum(b)) return 1;
+        return collator.compare(a, b);
+    }
+    function sortCols(cols){
+        if (!sortSel.size) return cols;
+        const keys = [...sortSel].map(id => model.rows.find(r => r.id === id)).filter(Boolean);
+        return cols.map((c, i) => ({ c, i })).sort((x, y) => {
+            if (x.c.ph || y.c.ph) return (x.c.ph ? 1 : 0) - (y.c.ph ? 1 : 0) || x.i - y.i;
+            for (const r of keys) {
+                const a = sortVal(r, x.c.id), b = sortVal(r, y.c.id);
+                if (a === '' || b === '') { if (a !== b) return a === '' ? 1 : -1; continue; }   // empty cells last either way
+                const d = natCmp(a, b); if (d) return sortDesc.has(r.id) ? -d : d;
+            }
+            return x.i - y.i;
+        }).map(x => x.c);
+    }
+    // how many columns the window's width holds, starting at `offset`: past the end = empty placeholder columns
+    const fitCount = () => Math.max(1, Math.floor((box.querySelector('.ak-qagrid').clientWidth - GRID_PAD - SORT_W - ROWHEAD_W - 2 * PEEK) / COL_W));   // full columns between the peeks
+    function fitCols(cols, lead = 0, trail = 0){   // lead / trail: extra columns kept while they slide out (left / right)
+        const n = fitCount();
+        // scroll range: one empty column before the first anomaly, up to the last anomaly sitting 2nd (empty columns
+        // after it), so the focused one can always be 2nd and the empty columns show "nothing more this way"
+        offset = Math.max(0, Math.min(offset, Math.max(0, cols.length - 1)));   // focused = first full column
+        const out = [];
+        for (let i = offset - 1 - lead; i <= offset + n + 1 + trail; i++)   // +1: one spare on the right so none vanish in view   // one before (peeking) ... one after (peeking / fading)
+            out.push(i >= 0 && i < cols.length ? cols[i] : { id: '_ph' + i, label: '', ph: true });
+        return out;
+    }
+
+    function render(lead = 0, trail = 0){
+        if (!box) return;
+        const cols = fitCols(visCols(), lead, trail), rows = model.rows.filter(r => !r.hidden);
+        // classes per column: placeholder, and the focused anomaly's column (outlined)
+        const ccls = c => [c.ph && 'ak-qaph', c.id === focusId && 'ak-qacur', !c.ph && (colOut(c) || okOnly(c)) && 'ak-qadim'].filter(Boolean).join(' ');
+        const hcls = c => [ccls(c), !c.ph && (errNums.has(c.id) ? 'ak-qaerrcol' : warnNums.has(c.id) ? 'ak-qawarncol' : '')].filter(Boolean).join(' ');   // header: red = open error, amber = open warning, plain = nothing open (all marked okay = plain too)
+        // heat colours (button): per row min..max over the anomalies left in the list (not filtered / greyed), green (low) -> violet (high)
+        const num = v => { const t = v && typeof v === 'object' ? v.text : v; const n = parseFloat(t); return t !== '' && t != null && isFinite(n) && /^\s*-?[\d.]+/.test(String(t)) ? n : null; };
+        const ranges = new Map();
+        const shownIds = heatMode ? visCols().filter(c => !c.ph && !colOut(c)).map(c => c.id) : [];   // every column in the list, minus filtered-out / greyed ones (scroll doesn't change it)
+        if (heatMode) for (const r of rows) {
+            const ns = shownIds.map(id => num(r.cells?.[id])).filter(n => n !== null);
+            if (ns.length) ranges.set(r.id, [Math.min(...ns), Math.max(...ns)]);
+        }
+        const heat = (v, r) => {
+            const rg = ranges.get(r.id), n = num(v); if (!rg || n === null) return '';
+            const t = rg[1] > rg[0] ? (n - rg[0]) / (rg[1] - rg[0]) : 0.5;
+            // cool gradient green (low) -> teal -> blue -> violet (high), clear of the error red / warning yellow; tinted over the cell colour
+            const S = [[65, 184, 131], [47, 174, 156], [35, 162, 176], [43, 143, 192], [58, 120, 196], [76, 96, 188], [91, 74, 174]];
+            const p = t * (S.length - 1), i = Math.min(S.length - 2, Math.floor(p)), f = p - i;
+            const [cr, cg, cb] = S[i].map((a, k) => Math.round(a + (S[i + 1][k] - a) * f));
+            return `background: color-mix(in srgb, rgb(${cr} ${cg} ${cb}) 55%, var(--btn)) !important;`;
+        };
+        // sort keys that change nothing (every group of anomalies tied on the keys before it has one value here): grey
+        const sortIdle = new Set();
+        if (sortSel.size > 1) {
+            const pool = visCols().filter(c => !c.ph);
+            const keyRows = [...sortSel].map(id => model.rows.find(r => r.id === id)).filter(Boolean);
+            keyRows.forEach((kr, k) => {
+                if (!k) return;   // the 1st key always sorts
+                const groups = new Map();
+                for (const c of pool) {
+                    const g = keyRows.slice(0, k).map(r => sortVal(r, c.id)).join('\u0001');
+                    (groups.get(g) || groups.set(g, new Set()).get(g)).add(sortVal(kr, c.id));
+                }
+                if (![...groups.values()].some(s => s.size > 1)) sortIdle.add(kr.id);
+            });
+        }
+        const cell = (v, c, r) => {
+            const o = v && typeof v === 'object' ? v : { text: v };
+            const cls = [o.cls, ccls(c), o.err && 'ak-qaerr', o.flag && 'ak-qaflag'].filter(Boolean).join(' ');
+            const st = [o.style, !o.err && !o.warn && !o.ok && !c.ph && !colOut(c) && r ? heat(v, r) : ''].filter(Boolean).join(' ');   // greyed columns stay uncoloured
+            return `<td${c.ph ? "" : ` data-col="${esc(c.id)}"`}${cls ? ` class="${esc(cls)}"` : ''}${st ? ` style="${esc(st)}"` : ''}${o.title ? ` title="${esc(o.title)}"` : ''}${o.full && o.full !== o.text ? ` data-full="${esc(o.full)}"` : ''}>${esc(o.text)}</td>`;   // cut-off text: hover expands the cell (tooltip only for rule reasons)
+        };
+        box.querySelector('.ak-qagrid').innerHTML = `
+          <table style="width:${SORT_W + ROWHEAD_W + cols.length * COL_W}px">
+            <colgroup><col style="width:${SORT_W}px"><col style="width:${ROWHEAD_W}px">${cols.map(() => `<col style="width:${COL_W}px">`).join('')}</colgroup>
+            <thead><tr><th class="ak-qasort ak-qasortclear" title="Clear sort selection"><i class="fa fa-trash"></i></th><th class="ak-qacorner">${shortMode ? 'ID' : 'Defect ID'}</th>${cols.map(c => `<th data-col="${esc(c.id)}"${hcls(c) ? ` class="${hcls(c)}"` : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>
+            <tbody>${(() => {
+                // collapsed rows take no height at all. Each run of collapsed rows leaves one expand button on the border
+                // where it was (between the buttons of the rows above and below); clicking it brings the whole run back.
+                const vis = rows.filter(r => !collapsed.has(r.id));
+                const runBefore = new Map(); let tail = [], run = [];
+                for (const r of rows) { if (collapsed.has(r.id)) run.push(r.id); else { if (run.length) runBefore.set(r.id, run); run = []; } }
+                tail = run;
+                // red circle: the row (or any row in a collapsed run) has a red cell among the anomalies in play
+                const inPlay = new Set(visCols().map(c => c.id));
+                // ! mode on: rows with nothing of that kind (among the anomalies in play) are greyed; Type / Root Cause always on
+                const rowDim = id => flagMode && !['a', 'b'].includes(id) && !Object.entries(model.rows.find(x => x.id === id)?.cells || {}).some(([k, v]) => inPlay.has(k) && cellInMode(v));
+                const cnt = (id, k) => Object.entries(model.rows.find(x => x.id === id)?.cells || {}).filter(([c, v]) => v?.[k] && inPlay.has(c)).length;
+                const errCount = id => cnt(id, 'err'), warnCount = id => cnt(id, 'warn');
+                // red / amber: errors always win over warnings (circles, labels, expand buttons)
+                const rowLvl = id => errCount(id) ? 'ak-err' : warnCount(id) ? 'ak-warn' : '';
+                const runLvl = ids => ids.some(id => errCount(id)) ? 'ak-err' : ids.some(id => warnCount(id)) ? 'ak-warn' : '';
+                const lblTitle = id => { const n = errCount(id), w = warnCount(id), r = model.rows.find(x => x.id === id), full = r?.label || id, s = r?.stats;
+                    const st = s ? `\nMin ${s.fmt(s.min)} · Max ${s.fmt(s.max)} · Avg ${s.fmt(s.avg)} · SD ${id === 'g' ? (Math.round(s.sd / 36e5 * 10) / 10) + ' h' : s.fmt(s.sd)}` : '';
+                    return `${full} : ${n} error${n === 1 ? '' : 's'}` + (w ? `, ${w} warning${w === 1 ? '' : 's'}` : '') + (n || w ? ` : Click to jump to first ${n ? 'error' : 'warning'}` : '') + st; };
+                const rowName = id => { const r = model.rows.find(x => x.id === id); return r ? (shortMode && r.short ? r.short : r.label) : id; };
+                const expTitle = ids => `Expand ${ids.map(rowName).join(', ')} row${ids.length > 1 ? 's' : ''}`;
+                const exp = (ids, where) => `<span class="ak-qaexp ${where}${runLvl(ids) ? ' ' + runLvl(ids) : ''}" data-run="${esc(ids.join(','))}" title="${esc(expTitle(ids))}"></span>`;
+                if (!vis.length)   // everything collapsed: one thin row to hold the button
+                    return `<tr class="ak-qarowc"><th class="ak-qasort"></th><th>${exp(tail, 'mid')}</th>${cols.map(() => '<td></td>').join('')}</tr>`;
+                return vis.map((r, k) => {
+                    const name = shortMode && r.short ? r.short : r.label;
+                    const before = runBefore.get(r.id), after = k === vis.length - 1 && tail.length ? tail : null;
+                    return `<tr data-row="${esc(r.id)}"${rowDim(r.id) ? ' class="ak-qarowdim"' : ''}><th class="ak-qasort${sortSel.has(r.id) ? ' ak-on' : ''}${sortIdle.has(r.id) ? ' ak-idle' : ''}"${sortIdle.has(r.id) ? ' title="No effect: the keys above already decide the order"' : ''}>${sortSel.has(r.id) ? [...sortSel].indexOf(r.id) + 1 + (sortDesc.has(r.id) ? '↓' : '↑') : ''}</th><th${rowLvl(r.id) ? ` class="${rowLvl(r.id)}"` : ''} title="${esc(lblTitle(r.id))}"><span class="ak-qalbl">${esc(name)}</span><span class="ak-qacoll${rowLvl(r.id) ? ' ' + rowLvl(r.id) : ''}" title="Collapse ${esc(name)} row"></span>`
+                        + (before ? exp(before, 'top') : '') + (after ? exp(after, 'bottom') : '')
+                        + `</th>${cols.map(c => cell(c.ph ? '' : r.cells?.[c.id], c, r)).join('')}</tr>`;
+                }).join('');
+            })()}${(() => {   // the space collapsed rows gave up, filled with empty grey cells (window keeps its height)
+                rowsCollapsed = rows.filter(r => collapsed.has(r.id)).length;
+                runsCollapsed = rows.every(r => collapsed.has(r.id)) ? 1 : 0;   // only the all-collapsed case keeps a thin row
+                return rowsCollapsed ? `<tr class="ak-qafill" style="height:${rowsCollapsed * ROW_H}px"><th class="ak-qasort"></th><th></th>${cols.map(() => '<td></td>').join('')}</tr>` : '';
+            })()}</tbody>
+          </table>`;
+        // filler exactly the height the collapsed rows gave up (measured, so it matches whatever the rows really are)
+        const fill = box.querySelector('.ak-qagrid tr.ak-qafill');
+        if (fill) {
+            const normal = box.querySelector('.ak-qagrid tbody tr[data-row]:not(.ak-qarowc)'), small = box.querySelector('.ak-qagrid tr.ak-qarowc');
+            if (normal) rowH = normal.offsetHeight;
+            fill.style.height = Math.max(0, rowsCollapsed * rowH - runsCollapsed * (small?.offsetHeight || 11)) + 'px';   // rows hidden - half rows shown
+        }
+        // window shows the header + VISIBLE_ROWS rows; the rest scroll (wheel over the row labels)
+        { const normal = box.querySelector('.ak-qagrid tbody tr[data-row]'); if (normal) rowH = normal.offsetHeight;
+          setGridH(); updErrArrows(); updScrollbar(); }
+        placeOutline(lead);
+    }
+    // focus outline: placed where the focused column ENDS UP (with `lead` columns about to slide off the left).
+    // Q / E keep the focus 2nd, so the outline stays still and the columns glide through it; the wheel moves the
+    // column, and the outline glides with it (css transition, same timing as the slide).
+    // scrollbar along the bottom (where the height bar was): how far along the columns we are, start to end
+    function updScrollbar(){
+        const grid = box?.querySelector('.ak-qagrid'), sb = box?.querySelector('.ak-qascroll'); if (!grid || !sb) return;
+        const total = visCols().length, n = fitCount();
+        const avail = grid.clientWidth - 8 - SORT_W - ROWHEAD_W - 14 - 30, w = avail * 0.8;   // clear of the labels' circles and the corner handle, then 80% of that, centred
+        const x0 = grid.offsetLeft + SORT_W + ROWHEAD_W + 14 + (avail - w) / 2;
+        Object.assign(sb.style, { left: x0 + 'px', width: Math.max(0, w) + 'px', top: grid.offsetTop + grid.clientHeight - 14 + 'px', display: total > n && w > 20 ? '' : 'none' });
+        const pos = total > 1 ? offset / (total - 1) : 0;   // offset runs 0 .. last anomaly
+        sb.querySelector('.ak-qasdot').style.left = pos * 100 + '%';
+    }
+    function setGridH(){   // grid height = header + visRows whole rows
+        const grid = box?.querySelector('.ak-qagrid'); if (!grid) return;
+        const head = grid.querySelector('thead tr')?.offsetHeight || rowH;
+        grid.style.maxHeight = (head + visRows * rowH + 8) + 'px';
+    }
+    // red triangles over the row labels: an error row (or a red collapsed run) is scrolled out of view above / below
+    function errTargets(){
+        const grid = box?.querySelector('.ak-qagrid'); if (!grid) return {};
+        const head = grid.querySelector('thead tr')?.offsetHeight || rowH;
+        const g = grid.getBoundingClientRect(), top = g.top + head, bot = g.top + grid.clientHeight - 8;
+        const scan = lvl => {
+            let up = null, down = null;
+            for (const el of grid.querySelectorAll(`tbody th.${lvl}, tbody .ak-qaexp.${lvl}`)) {
+                const r = el.getBoundingClientRect(), tr = el.closest('tr');
+                if (r.bottom <= top + 1) up = tr;                       // last one above = nearest
+                else if (r.top >= bot - 1 && !down) down = tr;          // first one below = nearest
+            }
+            return { up, down };
+        };
+        // errors win: a warning row is only the target when there's no error row that way
+        const e = scan('ak-err'), w = scan('ak-warn');
+        return { grid, head, up: e.up || w.up, down: e.down || w.down, upWarn: !e.up && !!w.up, downWarn: !e.down && !!w.down };
+    }
+    function updErrArrows(){
+        const { grid, head, up, down, upWarn, downWarn } = errTargets(); if (!grid) return;
+        box.querySelector('.ak-qaerrup').classList.toggle('ak-warn', !!upWarn); box.querySelector('.ak-qaerrdn').classList.toggle('ak-warn', !!downWarn);
+        const a = box.querySelector('.ak-qaerrup'), b = box.querySelector('.ak-qaerrdn');
+        const left = grid.offsetLeft + SORT_W + ROWHEAD_W / 2 - 8.5 + 'px';
+        Object.assign(a.style, { left, top: grid.offsetTop + head + 3 + 'px', display: up ? 'block' : 'none' });
+        Object.assign(b.style, { left, top: grid.offsetTop + grid.clientHeight - 8 - 18 + 'px', display: down ? 'block' : 'none' });
+    }
+    function jumpErr(dir){
+        const { grid, head, up, down } = errTargets(), tr = dir < 0 ? up : down; if (!tr) return;
+        const view = grid.clientHeight - 8 - head;
+        const top = dir < 0 ? Math.floor(tr.offsetTop - head) : Math.ceil(tr.offsetTop + tr.offsetHeight - head - view);
+        const snapped = dir < 0 ? Math.floor(top / rowH) * rowH : Math.ceil(top / rowH) * rowH;   // whole rows, row just in view
+        grid.scrollTo({ top: Math.max(0, Math.min(grid.scrollHeight - grid.clientHeight, snapped + dir * rowH)), behavior: 'smooth' });   // one row further in
+    }
+    function placeOutline(lead = 0){
+        const o = box.querySelector('.ak-qaoutline'), th = box.querySelector('.ak-qagrid thead th.ak-qacur');
+        const tbl = box.querySelector('.ak-qagrid table'), grid = box.querySelector('.ak-qagrid');
+        if (!o || !th || !tbl) { if (o) o.style.opacity = '0'; return; }
+        const left = th.offsetLeft - lead * COL_W - (COL_W - PEEK), labels = grid.offsetLeft + parseFloat(getComputedStyle(grid).paddingLeft) + SORT_W + ROWHEAD_W;
+        const visible = left >= labels - 1 && left + th.offsetWidth <= grid.offsetLeft + grid.clientWidth + 1;
+        const wasHidden = o.style.opacity === '0';
+        o.classList.toggle('ak-qanoanim', wasHidden);           // appearing: jump into place, don't fly in
+        Object.assign(o.style, { left: left + 'px', top: grid.offsetTop + 'px', width: th.offsetWidth + 'px',
+            height: Math.min(grid.clientHeight, tbl.offsetHeight) + 'px', opacity: visible ? '1' : '0' });
+    }
+    // shift animation: the columns start where they were and glide into place (numbers already changed).
+    // Q / E = one column; a far jump glides SLIDE_MAX columns, which reads as "moved that way" instead of a jump.
+    const SLIDE_MAX = 3, SLIDE_MS = 180;
+    function slide(delta){
+        if (!delta || !box) return;
+        W.akQABlockPop?.();   // table moving under the mouse: no cell pop until it moves
+        const g = box.querySelector('.ak-qagrid'), k = Math.min(SLIDE_MAX, Math.abs(delta));
+        clearTimeout(g._akSlide);
+        g.classList.remove('ak-qaslide');
+        let to = '0px';
+        if (delta > 0) {
+            // forward: keep the leaving columns on the left and slide everything left, so they pass under the row
+            // labels (which cover them) instead of vanishing; then drop them
+            const before = offset; render(k);
+            const shown = k;   // leading columns drawn (empty ones before the start included)
+            g.style.setProperty('--qs', '0px');
+            to = -shown * COL_W + 'px';
+        } else {
+            render(0, k);   // back: keep the leaving right columns until they've slid past the edge
+            g.style.setProperty('--qs', -k * COL_W + 'px');   // new columns come in from under the row labels
+        }
+        void g.offsetWidth;                                   // start from there...
+        g.classList.add('ak-qaslide');
+        g.style.setProperty('--qs', to);                      // ...and glide
+        g._akSlide = setTimeout(() => {
+            g.classList.remove('ak-qaslide');
+            render(); g.style.setProperty('--qs', '0px');   // settle: leaving columns (either side) gone
+        }, SLIDE_MS + 30);
+    }
+    let lastFit = -1;
+    const fitTitle = () => {   // title bar too tight for "List Check": show "LC"
+        const head = box.querySelector('.ak-ihead'), t = head?.querySelector('span'); if (!t) return;
+        t.textContent = 'List Check';
+        const next = t.nextElementSibling?.getBoundingClientRect();
+        if (head.scrollWidth > head.clientWidth + 1 || (next && t.getBoundingClientRect().right > next.left - 4)) t.textContent = 'LC';
+    };
+    const refit = () => { if (!box || box.style.display === 'none') return;
+        fitTitle();
+        const n = Math.floor((box.querySelector('.ak-qagrid').clientWidth - GRID_PAD - SORT_W - ROWHEAD_W - 2 * PEEK) / COL_W);
+        if (n !== lastFit) { lastFit = n; render(); } };
+
+    function build(){
+        box = document.createElement('div');
+        box.className = 'ak-qaw';
+        box.innerHTML = `
+          <div class="ak-ihead"><span>List Check</span>
+            <div class="ak-ibtns">
+              <button type="button" data-act="short" title="Shorthand names (HS, MHC, Arb ...) and narrower columns. Hover a cell for the full name">ab</button>
+              <button type="button" data-act="heat" title="Colour number cells per row: lowest green, highest violet (error cells stay red)"><i class="fa fa-tint"></i></button>
+              <button type="button" data-act="thinfilm" title="Thin film site: Hot Spot / Multiple Hot Cells minimum gradient 3 (not 4). Saved for this survey">TF</button>
+              <button type="button" data-act="sd" title="SD warnings: amber when a value is over 3 SD from its row average">SD</button>
+              <button type="button" data-act="errsonly" title="Only anomalies with an error (red) or warning (amber) still open. Cells marked okay (green) don't count"><i class="fa fa-exclamation"></i></button>
+              <button type="button" data-act="hidefilt" title="Hide anomalies the filters leave out (shown dimmed when off)"><i class="fa fa-filter"></i></button>
+            </div>
+          </div>
+          <div class="ak-qagrid" style="--qpeek: ${COL_W - PEEK}px"></div>
+          <div class="ak-qaoutline" style="opacity:0"></div>
+          <div class="ak-qascroll"><div class="ak-qasdot" title="Drag to scroll the anomalies"></div></div>
+          <div class="ak-iresize ak-qacornr" title="Drag to resize (width, and rows shown)"></div>
+          <div class="ak-qaerrup" title="Error (red) or warning (amber) row above: click to scroll to it" style="display:none"><svg viewBox="0 0 17 15"><path d="M8.5 1.5 L15.8 13.8 H1.2 Z"/></svg></div>
+          <div class="ak-qaerrdn" title="Error (red) or warning (amber) row below: click to scroll to it" style="display:none"><svg viewBox="0 0 17 15"><path d="M1.2 1.2 H15.8 L8.5 13.5 Z"/></svg></div>`;
+        document.body.appendChild(box);
+        box.style.width = (parseFloat(localStorage.getItem(WIDTH_KEY)) || DEFAULT_W) + 'px';
+
+        // size: drag the corner handle (like the image panel): width freely, height in whole rows
+        const bar = box.querySelector('.ak-qacornr'), vbar = bar;
+        let rs = null;
+        document.addEventListener('mousemove', e => {
+            if (!rs) return;
+            const max = innerWidth - box.offsetLeft - EDGE_MARGIN;
+            box.style.width = Math.max(MIN_W, Math.min(max, rs.w + e.clientX - rs.x)) + 'px';
+            refit();
+        });
+        document.addEventListener('mouseup', () => { if (!rs) return; rs = null; document.body.style.cursor = ''; localStorage.setItem(WIDTH_KEY, String(box.offsetWidth)); clamp(); magnetNudge(); });
+        box.querySelector('.ak-qagrid').addEventListener('transitionend', e => { if (e.propertyName === 'max-height') { placeOutline(); updErrArrows(); updScrollbar(); } });
+        // height part of the corner drag: whole rows
+        box.querySelector('.ak-qagrid').addEventListener('scroll', updErrArrows, { passive: true });
+        box.querySelector('.ak-qaerrup').addEventListener('click', () => jumpErr(-1));
+        box.querySelector('.ak-qaerrdn').addEventListener('click', () => jumpErr(1));   // outline lines match the final height
+        // position dot: drag it along the line to scroll the columns
+        let sd = null;
+        box.querySelector('.ak-qasdot').addEventListener('mousedown', e => { if (e.button) return; e.preventDefault(); e.stopPropagation(); sd = true; box.classList.add('ak-qasdrag'); document.body.style.cursor = 'grabbing'; });
+        document.addEventListener('mousemove', e => {
+            if (!sd) return;
+            const r = box.querySelector('.ak-qascroll').getBoundingClientRect(), total = visCols().length;
+            const o = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * Math.max(0, total - 1));
+            if (o !== offset) { const before = offset; offset = o; W.akQABlockPop?.(); render(); slide(offset - before); }
+        });
+        document.addEventListener('mouseup', () => { if (!sd) return; sd = null; box.classList.remove('ak-qasdrag'); document.body.style.cursor = ''; });
+        let vs = null;
+        vbar.addEventListener('mousedown', e => { if (e.button) return; e.preventDefault(); e.stopPropagation(); rs = { x: e.clientX, w: box.offsetWidth }; vs = { y: e.clientY, n: visRows }; document.body.style.cursor = 'nwse-resize'; });
+        document.addEventListener('mousemove', e => {
+            if (!vs) return;
+            const maxN = Math.max(1, model.rows.filter(r => !r.hidden).length);
+            const roomN = Math.floor((innerHeight - box.getBoundingClientRect().bottom - EDGE_MARGIN) / rowH) + visRows;   // don't run off screen
+            const n = Math.max(1, Math.min(maxN, roomN, vs.n + Math.round((e.clientY - vs.y) / rowH)));
+            if (n !== visRows) { visRows = n; setGridH(); placeOutline(); }
+        });
+        document.addEventListener('mouseup', () => { if (!vs) return; vs = null; document.body.style.cursor = ''; localStorage.setItem('akQARows', String(visRows)); clamp(); magnetNudge(); });
+
+        const place = makePlacer(box, EDGE_MARGIN, TOP_OFFSET, true);   // tall grid: scrolls inside, never off screen
+        const clamp = () => { if (box.style.display !== 'none') localStorage.setItem(POS_KEY, JSON.stringify(place(box.offsetLeft, box.offsetTop))); };
+        makeDraggable(box.querySelector('.ak-ihead'), box, place, clamp);
+        addEventListener('resize', clamp);
+        new ResizeObserver(() => { clamp(); refit(); }).observe(box);   // grid grows / shrinks, width changes
+
+        let pos = null;
+        try { pos = JSON.parse(localStorage.getItem(POS_KEY)); } catch (_) {}
+        Object.assign(box.style, pos ? { left: pos.x + 'px', top: pos.y + 'px' } : { left: (innerWidth / 2 - 150) + 'px', top: '0px' });
+        box.style.display = hidden ? 'none' : '';
+        // title button: hide filtered-out columns (on = hidden, off = shown dimmed)
+        const hf = box.querySelector('[data-act="hidefilt"]');
+        const he = box.querySelector('[data-act="errsonly"]');
+        const FLAG_TITLES = ['Show only anomalies with errors (click again: errors + warnings)', 'Errors only (red), incl. ones marked okay (green, greyed). Click: errors + warnings', 'Errors + warnings (red / amber), incl. ones marked okay (green, greyed). Click: show all'];
+        const syncBtns = () => { hf.classList.toggle('ak-on', hideFilt); he.classList.toggle('ak-on', flagMode > 0);
+            he.querySelector('i').className = flagMode === 2 ? 'fa fa-question' : 'fa fa-exclamation'; he.title = FLAG_TITLES[flagMode]; };
+        he.addEventListener('click', () => { flagMode = (flagMode + 1) % 3; localStorage.setItem('akQAFlagMode', String(flagMode)); syncBtns(); reflow(); });   // off -> errors -> errors + warnings
+        const reflow = () => {   // keep the focused anomaly in 2nd place if it's still shown
+            const i = visCols().findIndex(c => c.id === focusId);
+            if (i >= 0) offset = i;   // first full column (the peek before it shows what's before)
+            render();
+        };
+        hf.addEventListener('click', () => { hideFilt = !hideFilt; localStorage.setItem('akQAHideFilt', String(hideFilt)); syncBtns(); reflow(); });
+        syncBtns();
+        // shorthand: short names + narrower columns (row labels shortened too)
+        const sh = box.querySelector('[data-act="short"]');
+        const applyShort = () => {
+            COL_W = shortMode ? COL_W_SHORT : COL_W_LONG; ROWHEAD_W = shortMode ? ROWHEAD_SHORT : ROWHEAD_LONG;
+            box.querySelector('.ak-qagrid').style.setProperty('--qpeek', `${COL_W - PEEK}px`);
+            sh.classList.toggle('ak-on', shortMode);
+            flagsAt = 0; lastFit = -1; refit(); render();
+        };
+        sh.addEventListener('click', () => { shortMode = !shortMode; localStorage.setItem('akQAShort', String(shortMode)); applyShort(); });
+        const hb = box.querySelector('[data-act="heat"]');
+        hb.classList.toggle('ak-on', heatMode);
+        hb.addEventListener('click', () => { heatMode = !heatMode; localStorage.setItem('akQAHeat', String(heatMode)); hb.classList.toggle('ak-on', heatMode); render(); });
+        applyShort();
+        const tf = box.querySelector('[data-act="thinfilm"]'), tfToast = makeToast('ak-toast-bottom', 2200);
+        tf.classList.toggle('ak-on', thinFilm);
+        // reminder: TF spins, pauses, spins when the QA window opens (page load / opened), in case it needs changing
+        W.akQATFNudge = () => { akSpin(tf); setTimeout(() => akSpin(tf), 900); };
+        if (!hidden) setTimeout(W.akQATFNudge, 600);
+        const sdBtn = box.querySelector('[data-act="sd"]');
+        sdBtn.classList.toggle('ak-on', sdOn);
+        sdBtn.addEventListener('click', () => {
+            sdOn = !sdOn; localStorage.setItem('akQASD', String(sdOn)); sdBtn.classList.toggle('ak-on', sdOn);
+            tfToast(sdOn ? 'QA: SD outlier warnings on' : 'QA: SD outlier warnings off');
+            flagsAt = 0; render();
+        });
+        tf.addEventListener('click', () => {
+            thinFilm = !thinFilm;
+            localStorage.setItem(TF_KEY, String(thinFilm));
+            tf.classList.toggle('ak-on', thinFilm);
+            tfToast(thinFilm ? 'QA: thin film site - Hot Spot / MHC minimum gradient 3' : 'QA: standard site - Hot Spot / MHC minimum gradient 4');
+            flagsAt = 0; render();   // re-check the rules now
+        });
+        // hovering a cell shows a copy on top that grows rightward to fit its text (start stays put; no tooltip).
+        // Any data cell, cut off or not, so it always behaves the same. Not the row labels / column numbers.
+        let pop = null;
+        const popClose = () => { if (pop) { const p = pop; pop = null; p.style.width = p._w0 + 'px'; p.style.left = p._l0 + 'px'; p.style.opacity = '0'; setTimeout(() => p.remove(), 140); } };
+        // the table moving under a still mouse (wheel, Q / E, focus change) mustn't pop cells: blocked until the mouse moves
+        let popBlocked = false;
+        W.akQABlockPop = () => { popBlocked = true; popClose(); };
+        box.querySelector('.ak-qagrid').addEventListener('mousemove', e => { if (popBlocked) { popBlocked = false; onHover(e); } });
+        box.querySelector('.ak-qagrid').addEventListener('mouseover', e => { if (!popBlocked) onHover(e); });
+        function onHover(e){
+            let td = e.target.closest('td:not(.ak-qaph)');
+            if (td && td.getBoundingClientRect().left < td.parentElement.children[1].getBoundingClientRect().right - 1) td = null;   // the half-cell peeking out on the left: no pop
+            if (td && td.getBoundingClientRect().right > box.querySelector('.ak-qagrid').getBoundingClientRect().right - 8 - 44 + 1) td = null;   // (incl. the 44px fade at the right edge)   // the cut-off column on the right (near the drag bar): no pop
+            if (!td) { popClose(); return; }
+            if (td && !td.textContent.trim() && !td.classList.contains('ak-qaerr')) { popClose(); return; }    // empty cell: nothing to show
+            if (!td || td === pop?._src) return;
+            popClose();
+            const r = td.getBoundingClientRect(), cs = getComputedStyle(td);
+            const p = document.createElement('div');
+            p.className = 'ak-qapop';
+            if (td.dataset.full) p.textContent = td.dataset.full;   // shorthand cell: the full name
+            else p.innerHTML = td.innerHTML;
+            Object.assign(p.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
+                background: cs.backgroundColor, color: cs.color, font: cs.font, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight,
+                lineHeight: (r.height - 2) + 'px' });
+            document.body.appendChild(p);
+            const full = Math.ceil(p.scrollWidth) + 2;                     // natural width of the text
+            p._w0 = r.width; p._l0 = r.left; p._src = td;
+            void p.offsetWidth;
+            // words grow rightward (start stays put); numbers grow leftward, right aligned (end stays put)
+            const w = Math.max(r.width, full), right = td.classList.contains('ak-qanum');
+            if (right) p.style.textAlign = 'right';
+            p.style.width = w + 'px';
+            if (right) p.style.left = (r.right - w) + 'px';
+            pop = p;
+        }
+        box.querySelector('.ak-qagrid').addEventListener('mouseout', e => { if (pop && !pop._src.contains(e.relatedTarget)) popClose(); });
+        // wheel: switch to the cell-drawn outline for the scroll (+ a short cooldown), then back to the overlay
+        let scrollTimer = null;
+        box.querySelector('.ak-qagrid').addEventListener('wheel', () => {
+            W.akQABlockPop();
+            box.classList.add('ak-qascrolling'); box.querySelector('.ak-qagrid').classList.add('ak-qacellmode');
+            clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(() => {
+                box.classList.remove('ak-qascrolling'); box.querySelector('.ak-qagrid').classList.remove('ak-qacellmode');
+                const o = box.querySelector('.ak-qaoutline'); if (o) o.style.opacity = '0';   // reappear in place, no fly-in
+                placeOutline();
+            }, SLIDE_MS + 250);
+        }, { passive: true });
+        // click a red row label (not its circle): open the first anomaly (left to right) with a red cell in that row
+        // sort column: click a row's cell to select / unselect it; the bin at the top clears them all
+        box.querySelector('.ak-qagrid').addEventListener('click', e => {
+            const s = e.target.closest('th.ak-qasort'); if (!s) return;
+            if (s.classList.contains('ak-qasortclear')) sortSel.clear();
+            else {   // 1st click: sort ascending, 2nd: reverse, 3rd: off
+                const id = s.parentElement.dataset.row; if (!id) return;
+                if (!sortSel.has(id)) sortSel.add(id);
+                else if (!sortDesc.has(id)) sortDesc.add(id);
+                else { sortSel.delete(id); sortDesc.delete(id); }
+            }
+            if (!sortSel.size) sortDesc.clear();
+            localStorage.setItem('akQASort', JSON.stringify([...sortSel]));
+            localStorage.setItem('akQASortDesc', JSON.stringify([...sortDesc]));
+            const i = visCols().findIndex(c => c.id === focusId);   // new order: keep the focused anomaly in its place
+            if (i >= 0) offset = Math.max(0, i - 1);
+            render();
+        });
+        box.querySelector('.ak-qagrid').addEventListener('click', e => {
+            const th = e.target.closest('tbody tr[data-row] > th.ak-err, tbody tr[data-row] > th.ak-warn');
+            if (!th || e.target.closest('.ak-qacoll, .ak-qaexp')) return;
+            const row = model.rows.find(x => x.id === th.parentElement.dataset.row);
+            const col = visCols().find(c => row?.cells?.[c.id]?.err) || visCols().find(c => row?.cells?.[c.id]?.warn);   // first error, else first warning
+            const form = pageSolarGain()?.anomalyForm;
+            if (!col || !form || /move/i.test(form.mode || '')) return;
+            let best = null;
+            for (const x of pageDefects()) if (x.num === col.id && (!best || (+x.defect.defectNumSubRef || 0) < (+best.defect.defectNumSubRef || 0))) best = x;
+            if (best) openAnomaly(form, best);   // the grid then aligns to it like Q / E
+        });
+        // click a row label: collapse / expand that row
+        box.querySelector('.ak-qagrid').addEventListener('click', e => {
+            const xb = e.target.closest('.ak-qaexp');   // expand button between rows: the whole run comes back
+            const grid = box.querySelector('.ak-qagrid');
+            const ROW_MS = 200;
+            // squash a row's cells to 0 height (or grow them from 0); the label circle sits at 50% so it slides by half a row
+            const animRow = (tr, closing) => {
+                const zero = { height: '0px', paddingTop: '0px', paddingBottom: '0px', fontSize: '0px', lineHeight: '0px' };
+                return Promise.all([...tr.children].map(c => {
+                    const cs = getComputedStyle(c);
+                    const full = { height: cs.height, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, fontSize: cs.fontSize, lineHeight: cs.lineHeight };
+                    return c.animate(closing ? [full, zero] : [zero, full], { duration: ROW_MS, easing: 'ease-in-out', fill: closing ? 'forwards' : 'none' }).finished.catch(() => {});
+                }).concat([...tr.querySelectorAll('.ak-qacoll')].map(dot => {   // circle slides sideways to / from the expand-circle line
+                    const a = 'translateY(-50%) translateX(0)', b = 'translateY(-50%) translateX(12px)';
+                    return dot.animate([{ transform: closing ? a : b }, { transform: closing ? b : a }], { duration: ROW_MS, easing: 'ease-in-out', fill: closing ? 'forwards' : 'none' }).finished.catch(() => {});
+                })));
+            };
+            const hold = () => { grid.style.minHeight = grid.offsetHeight + 'px'; };
+            const release = () => { grid.style.minHeight = ''; };
+            const save = () => localStorage.setItem('akQACollapsed', JSON.stringify([...collapsed]));
+            const expand = ids => {
+                hold();
+                ids.forEach(x => collapsed.delete(x)); save(); render();
+                Promise.all(ids.map(x => grid.querySelector(`tbody tr[data-row="${x}"]`)).filter(Boolean).map(tr => animRow(tr, false))).then(release);
+            };
+            if (xb) { expand(xb.dataset.run.split(',')); return; }
+            const btn = e.target.closest('tbody tr[data-row] > th > .ak-qacoll'), th = btn?.parentElement;   // the small button on the label's right
+            if (!th) return;
+            const tr = th.parentElement, id = tr.dataset.row;
+            const run = tr.dataset.run;   // a collapsed run: expand all of it
+            if (run) { expand(run.split(',')); return; }
+            if (tr.dataset.closing) return;
+            tr.dataset.closing = '1';
+            hold();
+            animRow(tr, true).then(() => { collapsed.add(id); save(); render(); release(); });
+        });
+        // click a red / amber cell: mark it okay (green, no longer an error / warning; saved per survey). Green: undo
+        box.querySelector('.ak-qagrid').addEventListener('click', e => {
+            const td = e.target.closest('td.ak-qaflag[data-col]'); if (!td) return;
+            const rid = td.parentElement.dataset.row, num = td.dataset.col;
+            const c = model.rows.find(x => x.id === rid)?.cells?.[num]; if (!c) return;
+            const k = okKey(num, rid, c);
+            okSet.has(k) ? okSet.delete(k) : okSet.add(k);
+            try { localStorage.setItem(OK_KEY, JSON.stringify([...okSet])); } catch (_) {}
+            W.akQABlockPop?.(); flagsAt = 0; colFlags(); render();
+        });
+        // click an anomaly number: open that anomaly (first module of a group), like Q / E, and centre on it
+        box.querySelector('.ak-qagrid').addEventListener('click', e => {
+            const th = e.target.closest('thead th[data-col]');
+            if (!th || th.classList.contains('ak-qaph')) return;
+            const form = pageSolarGain()?.anomalyForm;
+            if (!form || /move/i.test(form.mode || '')) return;
+            let best = null;
+            for (const x of pageDefects()) if (x.num === th.dataset.col && (!best || (+x.defect.defectNumSubRef || 0) < (+best.defect.defectNumSubRef || 0))) best = x;
+            if (best) { keepPlace = best.num; openAnomaly(form, best); }   // stays under the mouse: no re-align
+        });
+        let vRow = 0, vLast = 0, vRaf = 0; const V_MS = 120;   // vertical scroll target (whole rows) and last wheel time
+        // mouse wheel over the grid: scroll the columns left / right, one per notch (either wheel direction)
+        box.querySelector('.ak-qagrid').addEventListener('wheel', e => {
+            const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;   // (Shift turns the wheel into deltaX: covered)
+            if (!d) return;
+            e.preventDefault();
+            // over the row labels (1st column): scroll the rows up / down, one row per notch; the Defect ID row stays pinned
+            // default: columns left / right (below). Shift + wheel, or over the sort / label columns: rows up / down
+            if (e.shiftKey || e.target.closest('tbody th')) {
+                const g = e.currentTarget, now = performance.now();
+                const maxRow = Math.max(0, Math.round((g.scrollHeight - g.clientHeight) / rowH));
+                if (now - vLast > 450) vRow = Math.round(g.scrollTop / rowH);   // settled: start from where it is
+                vLast = now;
+                vRow = Math.min(maxRow, Math.max(0, vRow + (d > 0 ? 1 : -1)));   // whole rows only
+                // own short glide (the browser's smooth scroll restarts slowly on each notch and feels laggy)
+                cancelAnimationFrame(vRaf);
+                const from = g.scrollTop, to = vRow * rowH, t0 = now;
+                const step = t => { const k = Math.min(1, (t - t0) / V_MS); g.scrollTop = from + (to - from) * (1 - (1 - k) ** 3); if (k < 1) vRaf = requestAnimationFrame(step); };
+                vRaf = requestAnimationFrame(step);
+                return;
+            }
+            const before = offset;
+            offset += d > 0 ? 1 : -1;
+            fitCols(visCols());   // clamps offset
+            if (offset !== before) { render(); slide(offset - before); }
+        }, { passive: false });
+        loadCols();
+        render();
+        // site data changes (zone load, save, delete): refresh the columns
+        // site data / zone / filters change: refresh columns and their dimming
+        let flagSig = '';
+        setInterval(() => {
+            if (hidden) return;
+            const changed = loadCols();
+            const sig = [...colFlags().entries()].map(([k, v]) => k + (v.other ? 'z' : '') + (v.out ? 'f' : '') + ':' + v.d.defectTypeId + '/' + v.d.rootCauseId + '/' + v.d.peakTemp + '/' + v.d.refTemp + '/' + v.d.ec + '/' + v.d.modifiedDate + '/' + v.d.modifiedBy).join(',');   // incl. edits to shown values
+            if (changed || sig !== flagSig) { flagSig = sig; render(); }
+        }, 1000);
+        // focus follows the panel: a new anomaly in focus (click, Q / E, save) -> refresh columns (a just-saved anomaly
+        // is a new column), outline it, and scroll so it is the 2nd column (one to look back at). Scroll freely between.
+        const syncFocus = () => {
+            if (hidden) return;
+            const d = rememberFocus() || savedSinceFocus() || lastFocus;
+            const id = d ? String(d.defectNum ?? '') : null;
+            if (id === focusId) return;
+            focusId = id;
+            loadCols();
+            const i = visCols().findIndex(c => c.id === id);
+            const before = offset;
+            if (i >= 0 && keepPlace !== id) offset = i;   // first full column (the peek before it shows what's before)
+            keepPlace = null;
+            W.akQABlockPop?.();   // focus moved: the table changes under the mouse
+            render();
+            slide(offset - before);
+        };
+        setInterval(syncFocus, 250);   // map clicks etc.
+        W.akQASync = syncFocus;        // Q / E / jumps call this straight away (no wait for the poll)
+    }
+
+    function setHidden(h){
+        hidden = h;
+        localStorage.setItem(HIDDEN_KEY, String(h));
+        if (!box) build();
+        if (h) { akSlideOut(box, () => { box.style.display = 'none'; }); return; }   // slide out, then hide
+        box.style.display = '';
+        loadCols(); lastFit = -1; refit(); W.akQATFNudge?.(); akSlideIn(box);   // width is only measurable while shown
+    }
+    W.akQA = {
+        toggle: () => setHidden(!hidden), isHidden: () => hidden,
+        model: () => model, setModel: m => { model = m; render(); }, render,
+        order: () => { loadCols(); return visCols().filter(c => !colOut(c) && !okOnly(c)).map(c => c.id); },   // Q / E order (open or not)
+        orderAll: () => sortCols(model.cols.filter(c => !colOther(c))).map(c => c.id),   // same sort, nothing filtered out (to find where a filtered-out anomaly sits)
+    };
+    whenReady(() => { if (!document.body || !pageSolarGain()) return false; build(); return true; }, 300, 60000);
+}
+qaWindow();
+
+
+// =====================================================================
 // SpeedUp: time-sliced, visible-first redraw + merged module blocks + pan cache
+// =====================================================================
 function speedup(){
     // ---- settings ----
     const BUDGET_MS = 0.05; // drawing time per frame
     const VIEW_PAD = 0.25; // extra margin treated as on-screen (covers rotation)
     const SPLIT_RINGS = 200; // big layers get split into on-screen / off-screen rings
     const MERGE_PANES = ['sgRegisterPane']; // module quads merged into blocks, drawn fill-only ([] = off)
-    const CACHE_PANES = ['sgRegisterPane', 'sgTablePane', 'sgTablelinePane']; // on pan: reuse old pixels, draw only the new strip ([] = off)
+    const CACHE_PANES = ['sgRegisterPane', 'sgTablePane', 'sgTablelinePane', 'akOrderPane']; // on pan: reuse old pixels, draw only the new strip ([] = off)
     const FAILSAFE_MS = 1000; // if one draw's setup takes longer than this (or throws), fall back to Leaflet until reload
+    // ------------------
 
-    const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     const mergePanes = new Set(MERGE_PANES), cachePanes = new Set(CACHE_PANES);
 
     // ---- merge grid quads [a,b,c,d] sharing exact edges: rows -> strips -> blocks ----
@@ -488,52 +3063,31 @@ function speedup(){
         return true;
     }
 
-    if (!apply()) {
-        const t = setInterval(() => { if (apply()) clearInterval(t); }, 100);
-        setTimeout(() => clearInterval(t), 30000);
-    }
+    whenReady(apply);
 }
 speedup();
 
-// Rotate map: Shift+wheel (Shift+Alt+wheel = fine), Shift+R = reset
+
+// =====================================================================
+// Rotate map: Alt+wheel = 1°, Alt+Shift+wheel = 10°
+// =====================================================================
 function rotateMap(){
     // ---- settings ----
-    const STEP_DEG = 1; // degrees per Alt+wheel notch
-    const BIG_STEP_DEG = 10; // degrees per Alt+Shift+wheel notch
-    const DEFAULT_DEG = 0; // starting / reset angle
+    const STEP_DEG = 1;          // degrees per Alt+wheel notch
+    const BIG_STEP_DEG = 10;     // degrees per Alt+Shift+wheel notch
+    const DEFAULT_DEG = 0;       // starting angle
     const REMEMBER_ANGLE = true; // false = always start at DEFAULT_DEG
-    const TOAST_MS = 900; // how long the angle toast stays visible
     // ------------------
 
-    const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     const KEY = 'akMapAngle:' + location.pathname + location.search;
     const saved = REMEMBER_ANGLE ? parseFloat(localStorage.getItem(KEY)) : NaN;
     let angle = Number.isFinite(saved) ? saved : DEFAULT_DEG;
-    let map = null, rotor = null, redrawTimer = null, toast = null, toastTimer = null;
+    let cssDeg = 0;   // the angle as written to css: unwrapped (may run past ±180) so transitions never go the long way
+    let rotor = null, redrawTimer = null;
+    const toast = makeToast('ak-toast-center', 900);
 
     const rad = () => angle * Math.PI / 180;
     const rot = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
-
-    function showToast(){
-        if (!toast) {
-            toast = document.createElement('div');
-            toast.style.cssText = `
-                position: fixed; top: 50%; left: 50%;
-                transform: translate(-50%, -50%);
-                z-index: 1000000; pointer-events: none;
-                padding: 8px 16px; border-radius: 6px;
-                font: 600 22px/1 Arial, sans-serif;
-                color: #fff; background: rgba(0,0,0,0.65);
-                opacity: 0; transition: opacity 0.15s ease;
-            `;
-            document.body.appendChild(toast);
-        }
-        toast.textContent = `${angle}°`;
-        toast.style.background = angle === 0 ? 'rgba(22,163,74,0.85)' : 'rgba(0,0,0,0.65)';
-        toast.style.opacity = '1';
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => { toast.style.opacity = '0'; }, TOAST_MS);
-    }
 
     function apply(){
         const L = W.L;
@@ -542,19 +3096,14 @@ function rotateMap(){
         if (L.Map.prototype._akRot) return true;
         L.Map.prototype._akRot = true;
 
-        // 1. capture the map instance the first time Leaflet asks for its size
-        const origGetSize = L.Map.prototype.getSize;
-        L.Map.prototype.getSize = function(){ map = map || this; return origGetSize.call(this); };
-
-        // 2. wrapper that rotates around the container centre
-        const container = pane.parentNode;
+        // 1. wrapper that rotates around the container centre
         rotor = document.createElement('div');
         rotor.className = 'ak-rotor';
         rotor.style.cssText = 'position:absolute;inset:0;transform-origin:50% 50%;z-index:400;';
-        container.insertBefore(rotor, pane);
+        pane.parentNode.insertBefore(rotor, pane);
         rotor.appendChild(pane);
 
-        // 3. un-rotate mouse positions (clicks, hover, canvas hit-test, wheel zoom anchor)
+        // 2. un-rotate mouse positions (clicks, hover, canvas hit-test, wheel zoom anchor)
         const origM2C = L.Map.prototype.mouseEventToContainerPoint;
         L.Map.prototype.mouseEventToContainerPoint = function(e){
             const p = origM2C.call(this, e);
@@ -564,18 +3113,18 @@ function rotateMap(){
             return L.point(r.x + cx, r.y + cy);
         };
 
-        // 4. un-rotate drag deltas (map pan + marker drag inside the rotated pane)
+        // 3. un-rotate drag deltas (map pan + marker drag inside the rotated pane)
         const origOnMove = L.Draggable.prototype._onMove;
         L.Draggable.prototype._onMove = function(e){
             if (!angle || !rotor.contains(this._element)) return origOnMove.call(this, e);
             if (e._simulated || !this._enabled) return;
             if (e.touches && e.touches.length > 1) { this._moved = true; return; }
             const first = (e.touches && e.touches.length === 1) ? e.touches[0] : e;
-            let dx = first.clientX - this._startPoint.x, dy = first.clientY - this._startPoint.y;
+            const dx = first.clientX - this._startPoint.x, dy = first.clientY - this._startPoint.y;
             if (!dx && !dy) return;
             if (Math.abs(dx) + Math.abs(dy) < this.options.clickTolerance) return;
             const r = rot(dx, dy, -rad());
-            const offset = L.point(r.x / this._parentScale.x, r.y / this._parentScale.y);
+            const offset = L.point(r.x, r.y); // ignore _parentScale: Leaflet measures it from the rotated box, so it's wrong when rotated
             L.DomEvent.preventDefault(e);
             if (!this._moved) {
                 this.fire('dragstart');
@@ -595,7 +3144,7 @@ function rotateMap(){
             this._animRequest = L.Util.requestAnimFrame(this._updatePosition, this, true);
         };
 
-        // 5. load tiles for the rotated corners
+        // 4. load tiles for the rotated corners
         const origTiled = L.GridLayer.prototype._getTiledPixelBounds;
         L.GridLayer.prototype._getTiledPixelBounds = function(center){
             const b = origTiled.call(this, center);
@@ -612,33 +3161,36 @@ function rotateMap(){
     // canvas/SVG renderers: enlarge their drawn area while rotated (only redraw if padding changed)
     let lastPad = null;
     function updateRenderers(){
+        const map = akMap;
         if (!map) return;
         const s = map.getSize(), d = Math.hypot(s.x, s.y);
         const pad = angle ? Math.max(0.1, (d / Math.min(s.x, s.y) - 1) / 2) : 0.1;
-        if (pad === lastPad) return; // same padding: the rotated pixels are still valid, nothing to redraw
+        if (pad === lastPad) return; // same padding: the rotated pixels are still valid
         lastPad = pad;
-        Object.values(map._layers).forEach(l => {
-            if (l instanceof W.L.Renderer) l.options.padding = pad;
-        });
+        Object.values(map._layers).forEach(l => { if (l instanceof W.L.Renderer) l.options.padding = pad; });
         map.fire('moveend'); // redraw tiles + renderers once
     }
 
-    function setAngle(a, immediate){
-        a = Math.round(a); // snap to whole degrees
-        angle = ((a % 360) + 540) % 360 - 180; // keep in -180..180
+    function setAngle(a, immediate, quiet){
+        a = Math.round(a);                                   // whole degrees
+        angle = ((a % 360) + 540) % 360 - 180;               // -180..180
         if (angle === -180) angle = 180;
         if (Object.is(angle, -0)) angle = 0;
-        rotor.style.transform = angle ? `rotate(${angle}deg)` : '';
+        // css angle kept continuous (179 -> -179 is +2°, not -358°), so the smooth transition takes the short way round
+        cssDeg += ((angle - cssDeg) % 360 + 540) % 360 - 180;
+        rotor.style.transform = cssDeg ? `rotate(${cssDeg}deg)` : '';
         localStorage.setItem(KEY, angle);
         clearTimeout(redrawTimer);
-        redrawTimer = setTimeout(updateRenderers, immediate ? 0 : 200); // redraw after wheel stops
-        if (!immediate) showToast();
+        redrawTimer = setTimeout(updateRenderers, immediate ? 0 : 200); // redraw after the wheel stops
+        if (!immediate && !quiet) toast(`${angle}°`, angle === 0 ? 'rgba(22,163,74,0.85)' : '');
     }
 
-    // Alt+wheel rotates by STEP_DEG, Alt+Shift+wheel by BIG_STEP_DEG; everything else passes through
+    // rotation now comes from the compass (Map tools); Alt+wheel is off
+    W.akRotate = { get: () => angle, set: a => { if (rotor) setAngle(a, false, true); } };
+    const ALT_WHEEL = false;
     let altUsedForRotate = false;
     document.addEventListener('wheel', e => {
-        if (!rotor || !e.altKey || e.ctrlKey || e.metaKey) return;
+        if (!ALT_WHEEL || !rotor || !e.altKey || e.ctrlKey || e.metaKey) return;
         if (!rotor.parentNode.contains(e.target)) return;
         e.preventDefault(); e.stopPropagation();
         const delta = e.deltaY || e.deltaX; // Shift+wheel often reports deltaX
@@ -649,74 +3201,184 @@ function rotateMap(){
 
     // On Windows, releasing Alt on its own focuses the browser menu; suppress that after rotating
     document.addEventListener('keyup', e => {
-        if (e.key === 'Alt' && altUsedForRotate) {
-            e.preventDefault();
-            altUsedForRotate = false;
-        }
+        if (e.key === 'Alt' && altUsedForRotate) { e.preventDefault(); altUsedForRotate = false; }
     }, true);
 
-    if (!apply()) {
-        const t = setInterval(() => { if (apply()) clearInterval(t); }, 100);
-        setTimeout(() => clearInterval(t), 30000);
-    }
+    whenReady(apply);
 }
 rotateMap();
 
-// Info popup: Alt+I toggles a quick overview of the injected features
+
+// =====================================================================
+// Compass (Map tools button): rotates the map. 0° right, 90° up, 180° left (counter-clockwise, like a protractor).
+// Drag the knob round the ring, or wheel over the dial (1° steps; Shift + wheel 10°). The arc from 0° to the knob is
+// highlighted, a line joins the knob to OK, the exact angle shows underneath. The windows go see-through while it's open.
+// =====================================================================
+function compass(){
+    // ---- settings ----
+    const R = 200, SIZE = 520;              // ring radius / dial size (px)
+    // ------------------
+    const NS = 'http://www.w3.org/2000/svg';
+    let box = null, svg, knob, arc, spoke, label, deg = 0;
+    const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent?.appendChild(e); return e; };
+    const C = SIZE / 2;
+    const pt = d => { const r = d * Math.PI / 180; return [C + R * Math.cos(r), C - R * Math.sin(r)]; };   // compass deg -> svg xy
+    // the map's rotation is clockwise-positive (css); the compass reads counter-clockwise
+    const fromMap = () => -(W.akRotate?.get() || 0);
+    function drawAt(a){
+        const [x, y] = pt(a);
+        knob.setAttribute('cx', x); knob.setAttribute('cy', y);
+        spoke.setAttribute('x2', x); spoke.setAttribute('y2', y);
+        if (Math.abs(a) < 0.01) arc.setAttribute('d', '');
+        else {
+            const [x0, y0] = pt(0), large = Math.abs(a) > 180 ? 1 : 0, sweep = a > 0 ? 0 : 1;
+            arc.setAttribute('d', `M ${x0} ${y0} A ${R} ${R} 0 ${large} ${sweep} ${x} ${y}`);
+        }
+    }
+    function draw(){
+        drawAt(deg);
+        label.textContent = `${deg}°`;
+        label.classList.toggle('ak-cright', deg % 90 === 0);   // 0 / 90 / 180 / -90: green
+    }
+    function set(d){
+        d = Math.round(d);
+        d = ((d % 360) + 540) % 360 - 180; if (d === -180) d = 180;   // -179..180
+        if (Object.is(d, -0)) d = 0;
+        deg = d; draw();
+        W.akRotate?.set(-deg);
+    }
+    function build(){
+        box = document.createElement('div');
+        box.className = 'ak-compass';
+        svg = mk('svg', { width: SIZE, height: SIZE, viewBox: `0 0 ${SIZE} ${SIZE}` }, box);
+        mk('circle', { cx: C, cy: C, r: R, class: 'ak-cring' }, svg);
+        for (let a = 0; a < 360; a += 10) {   // ticks every 10° (= one Shift + wheel step): long every 90°, medium every 30°, labels every 90°
+            const r0 = R - (a % 90 === 0 ? 22 : a % 30 === 0 ? 16 : 10), rr = a * Math.PI / 180;
+            mk('line', { x1: C + r0 * Math.cos(rr), y1: C - r0 * Math.sin(rr), x2: C + R * Math.cos(rr), y2: C - R * Math.sin(rr), class: 'ak-ctick' }, svg);
+            if (a % 90 === 0) { const t = mk('text', { x: C + (R + 24) * Math.cos(rr), y: C - (R + 24) * Math.sin(rr) + 6, class: 'ak-clbl' }, svg); t.textContent = a > 180 ? a - 360 : a; }
+        }
+        arc = mk('path', { class: 'ak-carc' }, svg);
+        spoke = mk('line', { x1: C, y1: C, class: 'ak-cspoke' }, svg);
+        knob = mk('circle', { r: 16, class: 'ak-cknob' }, svg);
+        // the middle circle shows the angle (and closes the dial when clicked)
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ak-cok'; ok.title = 'Done';
+        label = ok;
+        const help = document.createElement('div'); help.className = 'ak-chelp';
+        help.textContent = 'Drag the knob round · Wheel 1° · Shift + wheel 10° · Click anywhere to close';
+        box.append(ok, help);
+        document.body.appendChild(box);
+
+        // drag the knob (or anywhere on the ring) round
+        let dragging = false;
+        const toDeg = e => { const r = svg.getBoundingClientRect(); return Math.atan2(-(e.clientY - r.top - C), e.clientX - r.left - C) * 180 / Math.PI; };
+        svg.addEventListener('pointerdown', e => { if (e.button) return; dragging = true; svg.setPointerCapture(e.pointerId); set(toDeg(e)); e.preventDefault(); });
+        svg.addEventListener('pointermove', e => { if (dragging) set(toDeg(e)); });
+        svg.addEventListener('pointerup', () => { dragging = false; });
+        // wheel: 1° per notch, Shift 10°
+        box.addEventListener('wheel', e => {
+            e.preventDefault(); e.stopPropagation();
+            const d = e.deltaY || e.deltaX; if (!d) return;
+            set(deg + (d < 0 ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        }, { passive: false });
+        ok.addEventListener('click', close);
+    }
+    function open(){
+        if (!box) build();
+        const m = document.querySelector('.leaflet-container')?.getBoundingClientRect();   // centred on the map
+        Object.assign(box.style, m ? { left: (m.left + m.width / 2 - SIZE / 2) + 'px', top: (m.top + m.height / 2 - SIZE / 2) + 'px' } : {});
+        deg = Math.round(fromMap()); draw();
+        box.style.display = 'block';
+        document.body.classList.add('ak-compassing');
+    }
+    function close(){ if (!box) return; box.style.display = 'none'; document.body.classList.remove('ak-compassing'); }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && box?.style.display === 'block') { e.preventDefault(); e.stopImmediatePropagation(); close(); } }, true);
+    // clicking anywhere away from the dial closes it too
+    document.addEventListener('pointerdown', e => { if (box?.style.display === 'block' && !box.contains(e.target) && !e.target.closest?.('[data-act="compass"]')) close(); }, true);
+    W.akCompass = { open, close };
+}
+compass();
+
+
+// =====================================================================
+// Info popup: the (i) button in the anomaly panel toggles a quick overview of the injected features
+// =====================================================================
 function infoPopup(){
     // ---- settings ----
-    const HINT_MS = 2000; // how long the "Alt + I" hint stays on screen after load
+    const HINT_MS = 2000;    // how long the hint stays on screen after load
     const HINT_DELAY = 1000; // wait a moment so it doesn't fight with the page loading
     // ------------------
 
+    const label = id => id.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, c => c.toUpperCase());
+    const SPLIT = 3;   // sections 0..2 in the left column (Keybinds, Map, Filters), the rest on the right
+    // first column: 'fa-xxx' = that button's icon, otherwise keys (split on ' + ')
     const SECTIONS = [
         ['Keybinds (when not typing in a field)', [
-            ['S', 'Save'],
-            ['D', 'Delete'],
-            ['R', 'Reset'],
-            ['E', 'Edit'],
-            ['X', 'Move'],
-            ['C', 'Group move'],
-            ['0–9', 'Type a defect number to jump to it (Enter / Space to search)'],
+            ...Object.entries(KEYBINDS).map(([k, id]) => [keyFor(id), KEY_LABELS[id] || label(id)]),
+            ['Esc', 'Reset (also closes an open list)'],
+            ['Space', 'Close an open R / T list'],
+            ['B', 'Block move'],
+            ['A', 'Image window: zoom to the boxes'],
+            ['0–9', 'Jump to defect number (Enter / Space)'],
         ]],
         ['Map', [
-            ['Alt + wheel', 'Rotate map 1°'],
-            ['Alt + Shift + wheel', 'Rotate map 10°'],
-            ['Edge arrow', 'Click to jump back to the zone when it is off screen'],
+            ['fa-repeat', 'Rotate map: drag the knob or wheel (Shift = 10°); in Map tools'],
+            ['Edge arrow', 'Back to the zone'],
+            ['fa-magnet', 'Track FlyBy: click where the drone sits (red circle = centre)'],
+            ['fa-square-o', 'Zone bounds: all zones; off = current zone only'],
+        ]],
+        ['Filters', [
+            ['Defect / status', 'Dim non-matching anomalies'],
+            ['Root cause', 'Same, by root cause'],
+            ['Hover entry', 'Preview that entry alone'],
+            ['Q / E', 'Jump between matching anomalies'],
+        ]],
+        ['Appearance', [
+            ['fa-sun-o', 'Light / dark mode'],
+            ['fa-long-arrow-right', 'Frame order lines: green = next frame, grey = same frame, blue = group'],
+            ['Z', 'Cycle colouring (panel button shows the current mode)'],
+            ['Z + 1–3', 'Pick a colouring:'],
+            ['fa-paint-brush', '1 · Defect type: the page colours (default)'],
+            ['fa-leaf', '2 · Root cause: colours spread per site'],
+            ['fa-clock-o', '3 · Modification age: red = oldest, cyan = newest, blink = latest'],
+            ['T / R', 'While the list is open: map shows type / root cause colours'],
         ]],
         ['Anomaly panel', [
-            ['Drag title bar', 'Move the panel'],
-            ['⇆ button', 'Toggle wide / narrow layout'],
-            ['D button', 'Toggle dark mode'],
+            ['fa-th', 'Block move'],
+            ['fa-eye', 'Image window'],
+            ['fa-wrench', 'Map tools window'],
+            ['fa-check', 'List Check window'],
+            ['fa-info', 'This help (I)'],
+            ['fa-keyboard-o', 'Show keybinds on screen (K)'],
+            ['fa-exchange', 'Wide / narrow layout'],
+            ['Prev / Next', 'Previous / next anomaly in zone (Q / E, hold to repeat)'],
+            ['Defect 1/2', 'Cycle defects on this module (Tab)'],
+            ['0–9', 'Type / root cause: set by number (square filling = next digit adds)'],
         ]],
-        ['', [
-            ['Alt + I', 'Show / hide this help'],
+        ['Image window', [
+            ['Shift', 'Zoom under the mouse'],
+            ['Shift + wheel', 'Zoom level 2x / 4x / 8x'],
+            ['fa-trash', 'Always reload images (off: only when modified)'],
+            ['fa-forward', 'Preload the next / previous 5 anomalies (faster Q / E)'],
+            ['fa-adjust', 'Fade between images'],
+            ['fa-search-plus', 'Zoom both images to the boxes (A); corner arrows = gap to each edge, red pair = off-centre'],
+            ['fa-crosshairs', 'Box centres on the thermal image: R = ref box to nearest box, S = boxes to image centre'],
+            ['Frame label', 'Frame source: database or a file-name block (shakes when unknown)'],
+        ]],
+        ['List Check', [
+            ['Rows', 'Per anomaly: type, root cause, temps, irradiance, age, editor, box sizes / count / distances'],
+            ['Red / amber', 'Error / warning (amber also = over 3 SD from the row average); click a cell to mark okay'],
+            ['!', 'Show errors / warnings only (okay-marked greyed)'],
+            ['Wheel', 'Scroll anomalies; Shift or over the labels = rows'],
+            ['Scrollbar', 'Drag the dot to move along the anomalies'],
+            ['UHD', 'RGB-only surveys: type, root cause, age and editor only'],
+        ]],
+        ['Map tools', [
+            ['Hover heading', 'Open list; click to pin'],
+            ['Layers', 'Default / Useful / Extra: switch any map layer on or off'],
         ]],
     ];
 
     let box = null, hint = null;
-
-    const style = document.createElement('style');
-    style.textContent = `
-    #ak-info{position:fixed;inset:0;z-index:1000001;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);}
-    #ak-info .ak-info-card{background:#fff;color:#222;border-radius:6px;box-shadow:0 4px 24px rgba(0,0,0,.35);
-        padding:12px 16px 14px;max-width:min(520px,92vw);max-height:85vh;overflow:auto;font:13px/1.45 Arial,sans-serif;}
-    #ak-info .ak-info-head{font-weight:700;font-size:15px;color:#fff;background:#3498db;margin:-12px -16px 8px;padding:8px 16px;
-        border-radius:6px 6px 0 0;display:flex;justify-content:space-between;align-items:center;}
-    #ak-info .ak-info-x{cursor:pointer;padding:0 4px;}
-    #ak-info .ak-info-sec{font-weight:700;margin:10px 0 4px;color:#1f6fb2;}
-    #ak-info .ak-info-gap{height:8px;}
-    #ak-info table{border-collapse:collapse;width:100%;}
-    #ak-info td{padding:2px 6px;vertical-align:top;}
-    #ak-info td:first-child{white-space:nowrap;width:1%;}
-    #ak-info kbd, #ak-info-hint kbd{display:inline-block;min-width:18px;text-align:center;padding:1px 5px;border:1px solid #bbb;border-bottom-width:2px;
-       border-radius:3px;background:#f6f6f6;font:600 11px/1.4 Arial,sans-serif;color:#333;}
-    #ak-info-hint{position:fixed;top:12px;left:50%;transform:translate(-50%,-8px);z-index:1000001;pointer-events:none;
-        padding:5px 12px;border-radius:14px;background:rgba(0,0,0,.65);color:#fff;font:12px/1.4 Arial,sans-serif;
-        opacity:0;transition:opacity .3s ease, transform .3s ease;}
-    #ak-info-hint.show{opacity:1;transform:translate(-50%,0);}
-    `;
-    document.head.appendChild(style);
 
     function build(){
         box = document.createElement('div');
@@ -724,25 +3386,27 @@ function infoPopup(){
         box.innerHTML = `
             <div class="ak-info-card">
                 <div class="ak-info-head">Above.D.Inject: page features <span class="ak-info-x" title="Close (Esc)">✕</span></div>
-                ${SECTIONS.map(([title, rows]) => `
+                <div class="ak-info-cols">${[SECTIONS.slice(0, SPLIT), SECTIONS.slice(SPLIT)].map(col => `<div>${col.map(([title, rows]) => `
+                  <div class="ak-info-block">
                     ${title ? `<div class="ak-info-sec">${title}</div>` : '<div class="ak-info-gap"></div>'}
                     <table>${rows.map(([k, v]) => `
-                        <tr><td>${k ? k.split(' + ').map(x => `<kbd>${x}</kbd>`).join(' + ') : ''}</td><td>${v}</td></tr>`).join('')}
-                    </table>`).join('')}
+                        <tr><td>${k.startsWith("fa-") ? `<kbd><i class="fa fa-fw ${k}"></i></kbd>` : k.split(" + ").map(x => `<kbd>${x}</kbd>`).join(" + ")}</td><td>${v}</td></tr>`).join('')}
+                    </table>
+                  </div>`).join('')}</div>`).join('')}
+                </div>
             </div>`;
         box.addEventListener('mousedown', e => { if (e.target === box || e.target.classList.contains('ak-info-x')) hide(); });
         document.body.appendChild(box);
     }
-
     function show(){ hideHint(); if (!box) build(); box.style.display = 'flex'; }
     function hide(){ if (box) box.style.display = 'none'; }
     const isOpen = () => box && box.style.display !== 'none';
 
-    // small "Alt + I" reminder after load
+    // small reminder after load
     function showHint(){
         hint = document.createElement('div');
         hint.id = 'ak-info-hint';
-        hint.innerHTML = 'Press <kbd>Alt</kbd> + <kbd>I</kbd> for Above.D.Inject info';
+        hint.innerHTML = 'Press <kbd>I</kbd> or click <i class="fa fa-info"></i> for Above.D.Inject info';
         document.body.appendChild(hint);
         requestAnimationFrame(() => hint.classList.add('show'));
         setTimeout(hideHint, HINT_MS);
@@ -755,18 +3419,20 @@ function infoPopup(){
     }
     setTimeout(showHint, HINT_DELAY);
 
+    // opened from the (i) button in the anomaly panel or the I key; Esc closes
     document.addEventListener('keydown', e => {
-        if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyI') {
-            e.preventDefault(); e.stopPropagation();
-            isOpen() ? hide() : show();
-        } else if (e.key === 'Escape' && isOpen()) {
-            hide();
-        }
+        const a = document.activeElement, typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+        if (!typing && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyI') { e.preventDefault(); e.stopPropagation(); isOpen() ? hide() : show(); }
+        else if (e.key === 'Escape' && isOpen()) { e.preventDefault(); hide(); }   // preventDefault: don't also Reset
     }, true);
+    W.akInfo = { toggle: () => isOpen() ? hide() : show(), isOpen: () => !!isOpen() };
 }
 infoPopup();
 
+
+// =====================================================================
 // Remember map view across reloads + arrow pointing back to the zone when it's off screen
+// =====================================================================
 function rememberView(){
     // ---- settings ----
     const MAX_AGE_MIN = 60;      // ignore saved views older than this
@@ -775,10 +3441,8 @@ function rememberView(){
     const MAX_SAVE_ZOOM = 24;    // zoomed in further than this  = view not saved (page allows 26)
     const MARGIN_VH = 1;         // zone counts as "lost" if no part is visible inside this margin (in vh)
     const ARROW_INSET_PX = 28;   // how far from the map edge the arrow sits
-    const WARN_BORDER = '3px solid rgba(230,81,0,.85)'; // border shown while the view won't be saved
     // ------------------
 
-    const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     const KEY = 'akMapView:' + location.pathname + location.search;
     const zoneNow = () => (document.getElementById('zoneId')?.textContent || '').trim();
     const zoomOk = z => z >= MIN_SAVE_ZOOM && z <= MAX_SAVE_ZOOM;
@@ -787,37 +3451,25 @@ function rememberView(){
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (_) {}
     let pending = saved && (Date.now() - saved.t) < MAX_AGE_MIN * 60000 && zoomOk(saved.zoom) ? saved : null;
 
-    let map = null, saveTimer = null, zoneBounds = null, arrow = null, rafQueued = false;
-    let offscreen = false, warnBox = null;
+    let saveTimer = null, zoneBounds = null, arrow = null, warnBox = null, rafQueued = false, offscreen = false;
 
-    // ---------- unsafe-view warning ----------
-    function isUnsafe(){
-        return !!map && map._loaded && (!zoomOk(map.getZoom()) || offscreen);
-    }
-
+    // ---------- unsafe-view warning (reloading now returns to the default view) ----------
+    const isUnsafe = () => !!akMap && akMap._loaded && (!zoomOk(akMap.getZoom()) || offscreen);
     function updateWarning(){
         if (pending) return;                  // nothing restored yet: leave the saved view alone
         const unsafe = isUnsafe();
         if (unsafe) localStorage.removeItem(KEY);
-        if (!warnBox) {
-            warnBox = document.createElement('div');
-            // shown while the current view won't be remembered: reloading now returns to the default view
-            warnBox.style.cssText = `position:fixed; inset:0; z-index:1000002; pointer-events:none; box-sizing:border-box; border:${WARN_BORDER}; display:none;`;
-            document.body.appendChild(warnBox);
-        }
+        if (!warnBox) { warnBox = document.createElement('div'); warnBox.className = 'ak-view-warn'; document.body.appendChild(warnBox); }
         warnBox.style.display = unsafe ? 'block' : 'none';
     }
 
-    // ---------- save / restore ----------
+    // ---------- save ----------
     function save(){
-        if (!map || !map._loaded || isUnsafe()) return;
-        const c = map.getCenter();
-        localStorage.setItem(KEY, JSON.stringify({ lat: c.lat, lng: c.lng, zoom: map.getZoom(), zone: zoneNow(), t: Date.now() }));
+        if (!akMap || !akMap._loaded || isUnsafe()) return;
+        const c = akMap.getCenter();
+        localStorage.setItem(KEY, JSON.stringify({ lat: c.lat, lng: c.lng, zoom: akMap.getZoom(), zone: zoneNow(), t: Date.now() }));
     }
-
-    function hookMap(m){
-        if (map) return;
-        map = m;
+    onMap(map => {
         map.on('moveend zoomend', () => {
             queueArrow();
             if (pending) return;               // don't overwrite the saved view before it's been restored
@@ -826,7 +3478,7 @@ function rememberView(){
         });
         map.on('move zoom resize', queueArrow);
         W.addEventListener('pagehide', () => { if (!pending) save(); });
-    }
+    });
 
     // ---------- off-screen arrow ----------
     function currentAngle(){
@@ -834,74 +3486,54 @@ function rememberView(){
         const m = r && /rotate\((-?[\d.]+)deg\)/.exec(r.style.transform || '');
         return m ? parseFloat(m[1]) * Math.PI / 180 : 0;
     }
-
     function buildArrow(){
         arrow = document.createElement('div');
         arrow.className = 'ak-zone-arrow';
         arrow.title = 'Zone is off screen: click to zoom back to it';
-        arrow.style.cssText = `
-            position:absolute; z-index:1000; width:34px; height:34px; margin:-17px 0 0 -17px;
-            display:none; cursor:pointer; pointer-events:auto;
-            border-radius:50%; background:rgba(52,152,219,.9); box-shadow:0 2px 8px rgba(0,0,0,.4);
-            color:#fff; font:700 20px/34px Arial,sans-serif; text-align:center; user-select:none;
-        `;
         arrow.textContent = '➜';
         arrow.addEventListener('mousedown', e => e.stopPropagation());
-        arrow.addEventListener('click', e => {
-            e.stopPropagation();
-            if (map && zoneBounds) map.fitBounds(zoneBounds);
-        });
-        map.getContainer().appendChild(arrow);
+        arrow.addEventListener('click', e => { e.stopPropagation(); if (zoneBounds) akMap.fitBounds(zoneBounds); });
+        akMap.getContainer().appendChild(arrow);
     }
-
     function queueArrow(){
         if (rafQueued) return;
         rafQueued = true;
         requestAnimationFrame(() => { rafQueued = false; updateArrow(); updateWarning(); });
     }
-
     function updateArrow(){
         offscreen = false;
+        const map = akMap;
         if (!map || !zoneBounds || !map._loaded) { if (arrow) arrow.style.display = 'none'; return; }
         if (!arrow) buildArrow();
 
         const size = map.getSize(), cx = size.x / 2, cy = size.y / 2;
         const a = currentAngle(), cos = Math.cos(a), sin = Math.sin(a);
         const toScreen = p => ({ x: cx + (p.x - cx) * cos - (p.y - cy) * sin, y: cy + (p.x - cx) * sin + (p.y - cy) * cos });
-
         const corners = [zoneBounds.getNorthWest(), zoneBounds.getNorthEast(), zoneBounds.getSouthEast(), zoneBounds.getSouthWest()]
             .map(ll => toScreen(map.latLngToContainerPoint(ll)));
-        const minX = Math.min(...corners.map(p => p.x)), maxX = Math.max(...corners.map(p => p.x));
-        const minY = Math.min(...corners.map(p => p.y)), maxY = Math.max(...corners.map(p => p.y));
+        const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
 
-        const m = window.innerHeight * MARGIN_VH / 100;
-        const visible = maxX > m && minX < size.x - m && maxY > m && minY < size.y - m;
-        if (visible) { arrow.style.display = 'none'; return; }
+        const m = innerHeight * MARGIN_VH / 100;
+        if (maxX > m && minX < size.x - m && maxY > m && minY < size.y - m) { arrow.style.display = 'none'; return; }
         offscreen = true;
 
         const tx = (minX + maxX) / 2 - cx, ty = (minY + maxY) / 2 - cy;
-        const hx = cx - ARROW_INSET_PX, hy = cy - ARROW_INSET_PX;
-        const k = Math.min(hx / Math.abs(tx || 1e-9), hy / Math.abs(ty || 1e-9));
-        arrow.style.left = (cx + tx * k) + 'px';
-        arrow.style.top = (cy + ty * k) + 'px';
-        arrow.style.transform = `rotate(${Math.atan2(ty, tx)}rad)`;
-        arrow.style.display = 'block';
+        const k = Math.min((cx - ARROW_INSET_PX) / Math.abs(tx || 1e-9), (cy - ARROW_INSET_PX) / Math.abs(ty || 1e-9));
+        Object.assign(arrow.style, { left: (cx + tx * k) + 'px', top: (cy + ty * k) + 'px', transform: `rotate(${Math.atan2(ty, tx)}rad)`, display: 'block' });
     }
 
-    // ---------- patches ----------
-    function apply(){
+    // ---------- restore: the page calls fitBounds(zone) on load; swap it for the saved view ----------
+    whenReady(() => {
         const L = W.L;
         if (!L || !L.Map) return false;
         const P = L.Map.prototype;
         if (P._akRememberView) return true;
         P._akRememberView = true;
 
-        const origGetSize = P.getSize;
-        P.getSize = function(){ hookMap(this); return origGetSize.call(this); };
-
         const origFit = P.fitBounds;
         P.fitBounds = function(bounds, options){
-            hookMap(this);
+            setMap(this);
             try { zoneBounds = L.latLngBounds(bounds); } catch (_) {}
             queueArrow();
             if (pending && (!SAME_ZONE_ONLY || !pending.zone || pending.zone === zoneNow())) {
@@ -913,24 +3545,293 @@ function rememberView(){
             return origFit.call(this, bounds, options);
         };
         return true;
-    }
-
-    if (!apply()) {
-        const t = setInterval(() => { if (apply()) clearInterval(t); }, 100);
-        setTimeout(() => clearInterval(t), 30000);
-    }
+    });
 }
 rememberView();
 
-// Move module: reusable "move one defect" using the page's own flow (select defect -> Move -> click target module).
-// Exposed on the page as window.akMove (see API at the bottom). Console shortcut: akMoveModule(source, target, opts)
-function moveModule(){
-    //   source: 'selected' | defect layer | L.LatLng / [lat, lng] (a point inside the defect)
-    //   target: 'left'|'right'|'up'|'down' | { dir, steps } | { cells: [dx, dy] } | { latlng } (module centre to drop on)
-    //   opts:   { dryRun: false } (true = only show the target ring), { quiet: false }
-    //
-    //   returns { ok, reason?, from, to, response? }   (never throws)
 
+// =====================================================================
+// FlyBy anchor: turning the magnet (Track FlyBy) on lets you click where on screen the drone is kept,
+// instead of the screen centre. Esc while placing = back to the centre. Saved in localStorage.
+// =====================================================================
+function flyByAnchor(){
+    const KEY = 'akFlyByAnchor';
+    let anchor = null;                                   // {x, y} px from the map centre
+    try { anchor = JSON.parse(localStorage.getItem(KEY)); } catch (_) {}
+    let picking = false;
+    W.akAnchor = () => anchor;   // Prev / Next anomaly also centres on this spot
+    W.akSetAnchor = a => { anchor = a && (a.x || a.y) ? { x: a.x, y: a.y } : null;   // window layouts restore it
+        try { anchor ? localStorage.setItem(KEY, JSON.stringify(anchor)) : localStorage.removeItem(KEY); } catch (_) {} };
+    const btn = () => document.getElementById('flyByTrack');
+    const tracked = () => !!btn()?.classList.contains('btn-success');
+
+    whenReady(() => {
+        const L = W.L, map = akMap;
+        if (!L || !map) return false;
+        if (map._akAnchor) return true;
+        map._akAnchor = true;
+
+        // the page re-centres on the drone (or the FlyBy-selected module) on every FlyBy message while tracking;
+        // only those calls are shifted: the centre must be exactly where one of those markers is
+        const fb = () => pageSolarGain()?.flyBy;
+        const isFlyByCentre = c => { const f = fb(), ll = L.latLng(c);
+            return [f?.droneMarker, f?.selectMarker].some(m => m?.getLatLng && ll.equals(m.getLatLng())); };
+        const orig = map.setView;
+        map.setView = function(center, zoom, options){
+            if (anchor && tracked() && isFlyByCentre(center)) {
+                const p = this.project(L.latLng(center), zoom).subtract(L.point(anchor.x, anchor.y));
+                center = this.unproject(p, zoom);
+            }
+            return orig.call(this, center, zoom, options);
+        };
+
+        // ---- settings ----
+        const SNAP_R = 14;          // px: clicking inside the red circle = true centre
+        const BLUR = '1.5px';       // map blur while placing
+        // ------------------
+        const box = map.getContainer();
+        const NS = 'http://www.w3.org/2000/svg';
+
+        // overlay over the map while placing: blocks all map clicks, blurs it, shows centre + offset line
+        const ov = document.createElement('div');
+        ov.style.cssText = `position:fixed;z-index:10000;cursor:crosshair;display:none;backdrop-filter:blur(${BLUR});-webkit-backdrop-filter:blur(${BLUR});background:rgba(0,0,0,.08);`;
+        const svg = document.createElementNS(NS, 'svg');
+        svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible';
+        const ring = document.createElementNS(NS, 'circle'), line = document.createElementNS(NS, 'line'), dot = document.createElementNS(NS, 'circle');
+        ring.setAttribute('r', SNAP_R); ring.setAttribute('fill', 'rgba(239,68,68,.15)'); ring.setAttribute('stroke', '#ef4444'); ring.setAttribute('stroke-width', 2);
+        line.setAttribute('stroke', '#ef4444'); line.setAttribute('stroke-width', 2); line.setAttribute('stroke-dasharray', '6 4');
+        dot.setAttribute('r', 2.5); dot.setAttribute('fill', '#ef4444');
+        // blue copy for the previous spot (hidden when that was the centre)
+        const pRing = ring.cloneNode(), pLine = line.cloneNode(), pDot = dot.cloneNode();
+        pRing.setAttribute('fill', 'rgba(59,130,246,.15)'); pRing.setAttribute('stroke', '#3b82f6');
+        pLine.setAttribute('stroke', '#3b82f6'); pDot.setAttribute('fill', '#3b82f6');
+        // labels above the two circles
+        const label = (txt, col) => { const t = document.createElementNS(NS, 'text'); t.textContent = txt;
+            Object.entries({ 'text-anchor': 'middle', fill: col, 'font-size': 15.5, 'font-weight': 700, 'font-family': 'Arial, sans-serif' }).forEach(([k, v]) => t.setAttribute(k, v));
+            return t; };
+        const cLabel = label('centre', '#ef4444'), pLabel = label('last', '#3b82f6');
+        const prev = [pLine, pRing, pDot, pLabel];
+        // recommended 1-3: the middles of the 3 biggest separate stretches of map not covered by our windows.
+        // White circles; hovering one shows its stretch (outline, corner dots, lines from the corners to the middle).
+        const REC_N = 3, recs = [];   // [{ g (box group), ring, dot, lbl, x, y }]
+        for (let i = 0; i < REC_N; i++) {
+            const g = document.createElementNS(NS, 'g'), rect = document.createElementNS(NS, 'rect');
+            Object.entries({ fill: 'none', stroke: '#fff', 'stroke-width': 2, }).forEach(([k, v]) => rect.setAttribute(k, v));
+            g.appendChild(rect); g.style.display = 'none';
+            const corners = [0, 1, 2, 3].map(() => { const d = document.createElementNS(NS, 'circle'); d.setAttribute('r', 4); d.setAttribute('fill', '#fff'); g.appendChild(d); return d; });
+            const spokes = [0, 1, 2, 3].map(() => { const l = document.createElementNS(NS, 'line'); l.setAttribute('stroke', '#fff'); l.setAttribute('stroke-width', 1.5); g.appendChild(l); return l; });
+            const rr = ring.cloneNode(), rd = dot.cloneNode(), lbl = label(`suggested ${i + 1}`, '#fff');
+            rr.setAttribute('fill', 'rgba(255,255,255,.15)'); rr.setAttribute('stroke', '#fff'); rd.setAttribute('fill', '#fff');
+            recs.push({ g, rect, corners, spokes, ring: rr, dot: rd, lbl, x: 0, y: 0, on: false });
+        }
+        svg.append(...recs.map(r => r.g), pLine, line, pRing, pDot, ring, dot, ...recs.flatMap(r => [r.ring, r.dot]), pLabel, cLabel, ...recs.map(r => r.lbl));
+        ov.appendChild(svg); document.body.appendChild(ov);
+
+        // the biggest MAXIMAL empty rectangles inside `area` (overlay px) that overlap none of `blocks`: each one can't
+        // grow in any direction without hitting a window or the edge. They may overlap each other (an L-shaped gap is two
+        // rectangles sharing the corner). Too thin to be useful (under MIN_SIDE px either way) is skipped.
+        // Few windows, so every candidate made from the edges of the area and the windows is tried.
+        const MIN_SIDE = 80;
+        const ALIGN_TOL = 12;   // px: window edges closer than this count as lined up
+        function cluster(vals){   // value -> the middle of its group of values within ALIGN_TOL of each other
+            const v = [...new Set(vals)].sort((a, b) => a - b), rep = new Map();
+            for (let i = 0; i < v.length;) {
+                let j = i; while (j + 1 < v.length && v[j + 1] - v[j] <= ALIGN_TOL) j++;
+                const mid = (v[i] + v[j]) / 2;
+                for (let k = i; k <= j; k++) rep.set(v[k], mid);
+                i = j + 1;
+            }
+            return x => rep.get(x) ?? x;
+        }
+        function freeRects(area, blocks, n){
+            // edges within ALIGN_TOL px of each other count as the same line (windows a few px off still line up),
+            // so tiny steps don't split a free area into near-identical slivers
+            const snapX = cluster([area.x0, area.x1, ...blocks.flatMap(b => [b.x0, b.x1])]), snapY = cluster([area.y0, area.y1, ...blocks.flatMap(b => [b.y0, b.y1])]);
+            area = { x0: snapX(area.x0), x1: snapX(area.x1), y0: snapY(area.y0), y1: snapY(area.y1) };
+            blocks = blocks.map(b => ({ x0: snapX(b.x0), x1: snapX(b.x1), y0: snapY(b.y0), y1: snapY(b.y1) }));
+            const xs = [...new Set([area.x0, area.x1, ...blocks.flatMap(b => [b.x0, b.x1])])].filter(v => v >= area.x0 && v <= area.x1).sort((a, b) => a - b);
+            const ys = [...new Set([area.y0, area.y1, ...blocks.flatMap(b => [b.y0, b.y1])])].filter(v => v >= area.y0 && v <= area.y1).sort((a, b) => a - b);
+            const free = (i, j, k, l) => i >= 0 && j < xs.length && k >= 0 && l < ys.length
+                && !blocks.some(b => b.x0 < xs[j] && b.x1 > xs[i] && b.y0 < ys[l] && b.y1 > ys[k]);
+            const all = [];
+            for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++)
+                for (let k = 0; k < ys.length; k++) for (let l = k + 1; l < ys.length; l++) {
+                    if (!free(i, j, k, l)) continue;
+                    // maximal: every side is stopped by a window or the edge
+                    if (free(i - 1, j, k, l) || free(i, j + 1, k, l) || free(i, j, k - 1, l) || free(i, j, k, l + 1)) continue;
+                    const r = { x0: xs[i], x1: xs[j], y0: ys[k], y1: ys[l] };
+                    if (r.x1 - r.x0 < MIN_SIDE || r.y1 - r.y0 < MIN_SIDE) continue;
+                    r.a = (r.x1 - r.x0) * (r.y1 - r.y0); all.push(r);
+                }
+            return all.sort((p, q) => q.a - p.a).slice(0, n);
+        }
+
+        // recommended boxes: always shown faint; hovered = bright outline + corner dots + lines to the middle (soft fade)
+        let recRGB = '255,255,255';
+        const recTint = a => `rgba(${recRGB},${a})`;
+        const BOX_DIM = .18, BOX_LIT = .9, FADE = 'opacity .2s ease';
+        function setBoxLit(r, lit){
+            for (const el of [r.rect, ...r.corners]) { el.style.transition = FADE; el.style.opacity = lit ? BOX_LIT : BOX_DIM; }
+            for (const el of r.spokes) { el.style.transition = FADE; el.style.opacity = lit ? .7 : 0; }
+        }
+        let c = { x: 0, y: 0 }, last = null;                      // centre / last spot in overlay px (last: null if it was the centre)
+        // returns where the click would land: 'centre' / 'last' / 'rec0'..'rec2' (inside a circle: snaps to it) or null
+        const setLine = (x, y) => {
+            let snap = null;
+            if (Math.hypot(x - c.x, y - c.y) <= SNAP_R) { snap = 'centre'; x = c.x; y = c.y; }
+            else if (last && Math.hypot(x - last.x, y - last.y) <= SNAP_R) { snap = 'last'; x = last.x; y = last.y; }
+            else recs.forEach((r, i) => { if (!snap && r.on && Math.hypot(x - r.x, y - r.y) <= SNAP_R) { snap = 'rec' + i; x = r.x; y = r.y; } });
+            line.setAttribute('x2', x); line.setAttribute('y2', y);
+            pLine.setAttribute('x2', x); pLine.setAttribute('y2', y);
+            ring.setAttribute('fill', snap === 'centre' ? 'rgba(239,68,68,.45)' : 'rgba(239,68,68,.15)');
+            pRing.setAttribute('fill', snap === 'last' ? 'rgba(59,130,246,.45)' : 'rgba(59,130,246,.15)');
+            recs.forEach((r, i) => { const h = snap === 'rec' + i;
+                r.ring.setAttribute('fill', h ? recTint(.45) : recTint(.15));
+                setBoxLit(r, h); });   // all boxes faint; the hovered one bright, with its corner lines
+            return snap;
+        };
+        const local = e => { const r = ov.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+        const stop = () => { picking = false; ov.style.display = 'none'; };
+        function startPick(){
+            const r = box.getBoundingClientRect();
+            Object.assign(ov.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', display: 'block' });
+            c = { x: r.width / 2, y: r.height / 2 };
+            for (const el of [ring, dot]) { el.setAttribute('cx', c.x); el.setAttribute('cy', c.y); }
+            line.setAttribute('x1', c.x); line.setAttribute('y1', c.y);
+            const has = !!anchor && (anchor.x || anchor.y), px = c.x + (anchor?.x || 0), py = c.y + (anchor?.y || 0);
+            prev.forEach(el => el.style.display = has ? '' : 'none');
+            for (const el of [pRing, pDot]) { el.setAttribute('cx', px); el.setAttribute('cy', py); }
+            pLine.setAttribute('x1', px); pLine.setAttribute('y1', py);
+            last = has ? { x: px, y: py } : null;
+            cLabel.setAttribute('x', c.x); cLabel.setAttribute('y', c.y - SNAP_R - 5);
+            pLabel.setAttribute('x', px); pLabel.setAttribute('y', py - SNAP_R - 5);
+            // recommended: windows on screen -> the biggest separate free stretches of map -> their middles
+            const blocks = [...document.querySelectorAll('.ak-panel, .ak-imgs, .ak-tools, .ak-qaw')]
+                .filter(el => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0)   // (fixed windows have no offsetParent)
+                .map(el => { const b = el.getBoundingClientRect(); return { x0: b.left - r.left, x1: b.right - r.left, y0: b.top - r.top, y1: b.bottom - r.top }; });
+            const frs = blocks.length ? freeRects({ x0: 0, x1: r.width, y0: 0, y1: r.height }, blocks, REC_N) : [];   // no windows: centre already is
+            recs.forEach((rc, i) => {
+                const fr = frs[i];
+                rc.on = !!fr;
+                for (const el of [rc.ring, rc.dot, rc.lbl]) el.style.display = fr ? '' : 'none';
+                rc.g.style.display = fr ? '' : 'none'; setBoxLit(rc, false);
+                if (!fr) return;
+                rc.x = (fr.x0 + fr.x1) / 2; rc.y = (fr.y0 + fr.y1) / 2;
+                const x0 = fr.x0 + 4, y0 = fr.y0 + 4, x1 = fr.x1 - 4, y1 = fr.y1 - 4;
+                Object.entries({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }).forEach(([k, v]) => rc.rect.setAttribute(k, v));
+                [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y], k) => {
+                    rc.corners[k].setAttribute('cx', x); rc.corners[k].setAttribute('cy', y);
+                    Object.entries({ x1: x, y1: y, x2: rc.x, y2: rc.y }).forEach(([a, v]) => rc.spokes[k].setAttribute(a, v));
+                });
+                for (const el of [rc.ring, rc.dot]) { el.setAttribute('cx', rc.x); el.setAttribute('cy', rc.y); }
+                rc.lbl.setAttribute('x', rc.x); rc.lbl.setAttribute('y', rc.y - SNAP_R - 5);
+            });
+            // suggested spots: dark on the light map, light on the dark one
+            recRGB = document.body.classList.contains('anomaly-darkmode') ? '255,255,255' : '17,17,17';
+            const rc0 = `rgb(${recRGB})`;
+            for (const rc of recs) {
+                rc.rect.setAttribute('stroke', rc0); rc.corners.forEach(d => d.setAttribute('fill', rc0)); rc.spokes.forEach(l => l.setAttribute('stroke', rc0));
+                rc.ring.setAttribute('stroke', rc0); rc.ring.setAttribute('fill', recTint(.15)); rc.dot.setAttribute('fill', rc0); rc.lbl.setAttribute('fill', rc0);
+            }
+            // 'last' label always shown; when the last spot is on the centre or a suggested circle, it goes under that circle
+            const onSpot = [c, ...recs.filter(q => q.on)].find(q => Math.hypot(q.x - px, q.y - py) <= SNAP_R);
+            pLabel.style.display = '';
+            if (onSpot) { pLabel.setAttribute('x', onSpot.x); pLabel.setAttribute('y', onSpot.y + SNAP_R + 17); }
+            else { pLabel.setAttribute('x', px); pLabel.setAttribute('y', py - SNAP_R - 5); }
+            setLine(c.x + (anchor?.x || 0), c.y + (anchor?.y || 0));      // start from the current spot
+            picking = true;
+            toast('Click to centre the drone under the mouse (Esc = cancel)');
+        }
+        const toast = makeToast('ak-anchor-toast', 3000);
+
+        ov.addEventListener('mousemove', e => { const p = local(e); setLine(p.x, p.y); });
+        ov.addEventListener('mousedown', e => {
+            e.preventDefault(); e.stopPropagation();
+            if (e.button !== 0) return;
+            const p = local(e), old = anchor || { x: 0, y: 0 };
+            const snapped = setLine(p.x, p.y);
+            // centre circle = true centre; last circle = keep the last spot (and re-centre on it); else the clicked spot
+            const next = snapped === 'centre' ? { x: 0, y: 0 } : snapped === 'last' ? { x: last.x - c.x, y: last.y - c.y }
+                : /^rec/.test(snapped || '') ? { x: recs[+snapped.slice(3)].x - c.x, y: recs[+snapped.slice(3)].y - c.y } : { x: p.x - c.x, y: p.y - c.y };
+            // move the map now so the drone sits at the new spot without waiting for the next FlyBy update.
+            // from the drone's real position (cancels any manual pan); fall back to a relative nudge if it can't be found
+            const drone = fb()?.droneMarker?.getLatLng?.();
+            if (drone) {
+                const pt = map.project(drone, map.getZoom()).subtract(L.point(next.x, next.y));
+                map.panTo(map.unproject(pt, map.getZoom()));
+            } else map.panBy(L.point(old.x - next.x, old.y - next.y));
+            if (snapped === 'centre') { anchor = null; try { localStorage.removeItem(KEY); } catch (_) {} }
+            else { anchor = { x: Math.round(next.x), y: Math.round(next.y) }; try { localStorage.setItem(KEY, JSON.stringify(anchor)); } catch (_) {} }
+            stop();
+        });
+        ['click', 'dblclick', 'mouseup', 'contextmenu', 'wheel'].forEach(t => ov.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); }));
+
+        whenReady(() => { const b = btn(); if (!b) return false; b.title = 'Track FlyBy: click to centre drone under mouse'; return true; });
+        document.addEventListener('click', e => {
+            if (e.target.closest?.('#flyByTrack')) setTimeout(() => { if (tracked()) startPick(); else stop(); }, 0);
+        }, true);
+        document.addEventListener('keydown', e => {
+            if (picking && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); stop(); }   // cancel: keep the previous spot
+        }, true);
+        return true;
+    });
+}
+flyByAnchor();
+
+
+// =====================================================================
+// FlyBy smoothing: when the external program steps frames, the map pans smoothly but the drone icon jumped. It now
+// glides with the same timing as the map pan, so it stays put on screen while tracking.
+// =====================================================================
+function flyBySmooth(){
+    // ---- settings ----
+    const GLIDE_MS = 250;        // Leaflet's pan time (setView animation)
+    const EASE_POWER = 4;        // Leaflet's pan ease-out (1 / easeLinearity 0.25)
+
+    const MAX_GLIDE_PX = 1500;   // jumps further than this on screen just snap
+    // ------------------
+
+    whenReady(() => {
+        const sg = pageSolarGain(), L = W.L, m = sg?.flyBy?.droneMarker;
+        if (!sg || !L || !m || !akMap) return false;
+
+        // ---- drone: glide to each new position ----
+        if (!m._akGlide) {
+            m._akGlide = true;
+            const set = m.setLatLng.bind(m);
+            let raf = 0;
+            m.setLatLng = function(ll){
+                const to = L.latLng(ll), from = this.getLatLng?.();
+                cancelAnimationFrame(raf);
+                if (!from || !this._map || akMap.latLngToContainerPoint(from).distanceTo(akMap.latLngToContainerPoint(to)) > MAX_GLIDE_PX) return set(to);
+                const t0 = performance.now();
+                const step = () => {
+                    const t = Math.min(1, (performance.now() - t0) / GLIDE_MS), e = 1 - Math.pow(1 - t, EASE_POWER);
+                    set(L.latLng(from.lat + (to.lat - from.lat) * e, from.lng + (to.lng - from.lng) * e));
+                    if (t < 1) raf = requestAnimationFrame(step);
+                };
+                step();
+                this._latlng = to;   // anything reading the position (e.g. the magnet) sees the target straight away
+                return this;
+            };
+        }
+
+        return true;
+    }, 500, 120000);
+}
+flyBySmooth();
+
+
+// =====================================================================
+// Move module: move one defect using the page's own flow (select defect -> Move -> click target module)
+// API on window.akMove (bottom). Console shortcut: akMoveModule(source, target, opts)
+//   source: 'selected' | defect layer | L.LatLng / [lat, lng] (a point inside the defect)
+//   target: 'left'|'right'|'up'|'down' | { dir, steps } | { cells: [dx, dy] } | { latlng } (module centre to drop on)
+//   opts:   { dryRun } (only show the target ring), { quiet }
+//   returns { ok, reason?, from, to, response? }   (never throws)
+// =====================================================================
+function moveModule(){
     // ---- settings ----
     const SELECT_TIMEOUT_MS = 3000; // wait for Move button to enable after selecting the defect
     const MOVE_MODE_DELAY_MS = 100; // pause after pressing Move before clicking the target
@@ -940,10 +3841,8 @@ function moveModule(){
     const TABLE_PANE = 'sgTablePane';
     // ------------------
 
-    const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-    let map = null, marker = null, lastClicked = null, queue = Promise.resolve();
+    let marker = null, lastClicked = null, queue = Promise.resolve();
 
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
     const waitFor = async (fn, ms, step = 50) => {
         const t = Date.now();
         while (Date.now() - t < ms) { const v = fn(); if (v) return v; await sleep(step); }
@@ -951,34 +3850,15 @@ function moveModule(){
     };
     const log = (quiet, ...a) => { if (!quiet) console.log('[ak]', ...a); };
 
-    // ---------- map / layers ----------
-    async function getMap(){
-        if (map) return map;
-        W.dispatchEvent(new Event('resize')); // makes Leaflet call getSize (hooked in apply)
-        await sleep(150);
-        if (!map) throw new Error('map not found');
-        return map;
-    }
-    const layersIn = pane => Object.values(map._layers).filter(l => l.options && l.options.pane === pane);
+    // ---------- layers ----------
+    const layersIn = pane => Object.values(akMap._layers).filter(l => l.options && l.options.pane === pane);
     const defectLayers = () => layersIn(DEFECT_PANE).filter(l => l.getLatLngs && !l._layers && l._map);
-    const toLatLng = x => W.L.latLng(x);
+    const toLp = ll => akMap.latLngToLayerPoint(W.L.latLng(ll));
 
-    // ---------- geometry (layer px: same space as the module grid, rotation-independent) ----------
-    const ringPx = layer => layer.getLatLngs().flat(3).map(ll => map.latLngToLayerPoint(ll));
-
-    function pointInRing(p, ring){
-        let inside = false;
-        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-            const a = ring[i], b = ring[j];
-            if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-        }
-        return inside;
-    }
-
-    // centre + module edge vectors of a single-module defect
+    // centre + module edge vectors of a single-module defect (layer px, rotation-independent)
     function cell(layer){
-        const L = W.L, p = ringPx(layer);
-        const c = p.reduce((a, b) => a.add(b), L.point(0, 0)).divideBy(p.length);
+        const p = ringPx(layer);
+        const c = p.reduce((a, b) => a.add(b), W.L.point(0, 0)).divideBy(p.length);
         const e1 = p[1].subtract(p[0]), e2 = p[p.length - 1].subtract(p[0]);
         let across = Math.abs(e1.x) > Math.abs(e1.y) ? e1 : e2, up = across === e1 ? e2 : e1;
         if (across.x < 0) across = across.multiplyBy(-1);
@@ -986,45 +3866,34 @@ function moveModule(){
         return { c, across, up, corners: p.length };
     }
 
-    // defect whose outline contains a lat/lng (works off screen: uses lat/lngs, not drawn paths)
-    function defectAt(latlng){
-        const p = map.latLngToLayerPoint(toLatLng(latlng));
-        return defectLayers().find(l => pointInRing(p, ringPx(l))) || null;
-    }
-    // every defect containing a lat/lng (a module can hold several)
-    function defectsAt(latlng){
-        const p = map.latLngToLayerPoint(toLatLng(latlng));
-        return defectLayers().filter(l => pointInRing(p, ringPx(l)));
-    }
-
-    // table layer under a point (Leaflet hit-test: target must be within the drawn area, i.e. on screen)
+    // every defect containing a lat/lng (a module can hold several; works off screen)
+    const defectsAt = ll => { const p = toLp(ll); return defectLayers().filter(l => pointInRing(p, ringPx(l))); };
+    // table under a layer point (Leaflet hit-test: must be on screen)
     const tableAt = lp => layersIn(TABLE_PANE).find(l => l._containsPoint && l._containsPoint(lp)) || null;
 
     const DIR = { left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] };
     function targetPoint(c, target){
-        if (target && target.latlng) return map.latLngToLayerPoint(toLatLng(target.latlng));
-        let dx, dy;
-        if (typeof target === 'string') [dx, dy] = DIR[target] || [];
-        else if (target && target.dir) { const s = target.steps || 1; const d = DIR[target.dir] || []; dx = d[0] * s; dy = d[1] * s; }
-        else if (target && target.cells) [dx, dy] = target.cells;
-        if (dx === undefined || dy === undefined) return null;
-        return c.c.add(c.across.multiplyBy(dx)).add(c.up.multiplyBy(dy));
+        if (target && target.latlng) return toLp(target.latlng);
+        let d;
+        if (typeof target === 'string') d = DIR[target];
+        else if (target && target.dir) d = DIR[target.dir] && DIR[target.dir].map(v => v * (target.steps || 1));
+        else if (target && target.cells) d = target.cells;
+        return d ? c.c.add(c.across.multiplyBy(d[0])).add(c.up.multiplyBy(d[1])) : null;
     }
 
-    // ---------- resolving the source ----------
     function resolveSource(src){
         if (src === 'selected') {
             if (lastClicked && !lastClicked._map) lastClicked = null; // moved defects get a new layer
             return lastClicked;
         }
         if (src && src.getLatLngs) return src._map ? src : null;
-        try { return defectAt(src); } catch (_) { return null; }
+        try { return defectsAt(src)[0] || null; } catch (_) { return null; }
     }
 
     // ---------- page interaction ----------
     function fireClick(layer, latlng){
-        const lp = map.latLngToLayerPoint(latlng), cp = map.layerPointToContainerPoint(lp);
-        const r = map.getContainer().getBoundingClientRect();
+        const lp = akMap.latLngToLayerPoint(latlng), cp = akMap.layerPointToContainerPoint(lp);
+        const r = akMap.getContainer().getBoundingClientRect();
         const oe = new W.MouseEvent('click', { bubbles: true, clientX: r.left + cp.x, clientY: r.top + cp.y });
         layer.fire('click', { latlng, layerPoint: lp, containerPoint: cp, originalEvent: oe }, true);
     }
@@ -1043,8 +3912,8 @@ function moveModule(){
     }
 
     function showRing(latlng, ok){
-        if (marker) marker.remove();
-        marker = W.L.circleMarker(latlng, { radius: 6, color: ok ? '#16a34a' : '#dc2626', weight: 3, fill: false, interactive: false }).addTo(map);
+        clearRing();
+        marker = W.L.circleMarker(latlng, { radius: 6, color: ok ? GREEN : RED, weight: 3, fill: false, interactive: false }).addTo(akMap);
     }
     function clearRing(){ if (marker) { marker.remove(); marker = null; } }
 
@@ -1055,13 +3924,12 @@ function moveModule(){
 
         const layer = resolveSource(source);
         if (!layer) return fail(source === 'selected' ? 'no defect clicked' : 'no defect at source');
-
         const c = cell(layer);
         if (c.corners !== 4) return fail(`defect has ${c.corners} corners (multi-module): not supported`);
 
         const tLp = targetPoint(c, target);
         if (!tLp) return fail('bad target');
-        const from = map.layerPointToLatLng(c.c), to = map.layerPointToLatLng(tLp);
+        const from = akMap.layerPointToLatLng(c.c), to = akMap.layerPointToLatLng(tLp);
         const table = tableAt(tLp);
         showRing(to, !!table);
         if (!table) return fail('no module under target (off screen or gap)', { from, to });
@@ -1069,10 +3937,7 @@ function moveModule(){
 
         // 1. select defect
         fireClick(layer, from);
-        const moveBtn = await waitFor(() => {
-            const b = W.document.getElementById('Move');
-            return b && !b.disabled && !b.hasAttribute('disabled') && b;
-        }, SELECT_TIMEOUT_MS);
+        const moveBtn = await waitFor(() => { const b = W.document.getElementById('Move'); return b && !b.disabled && b; }, SELECT_TIMEOUT_MS);
         if (!moveBtn) { clearRing(); return fail('defect did not select (Move not enabled)', { from, to }); }
 
         // 2. move mode
@@ -1100,107 +3965,67 @@ function moveModule(){
         return run;
     }
 
-    function apply(){
+    // record clicks on individual defect polygons (their LayerGroup doesn't propagate events)
+    whenReady(() => {
         const L = W.L;
-        if (!L || !L.Map || !L.Evented) return false;
-        if (L.Map.prototype._akMoveModule) return true;
-        L.Map.prototype._akMoveModule = true;
-
-        const P = L.Map.prototype, origGetSize = P.getSize;
-        P.getSize = function(){ if (!map) { map = this; W.__akMap = this; } return origGetSize.call(this); };
-
-        // record clicks on individual defect polygons (their LayerGroup doesn't propagate events)
-        const E = L.Evented.prototype, origFire = E.fire;
+        if (!L || !L.Evented) return false;
+        const E = L.Evented.prototype;
+        if (E._akMoveModule) return true;
+        E._akMoveModule = true;
+        const origFire = E.fire;
         E.fire = function(type){
             if (type === 'click' && this.options && this.options.pane === DEFECT_PANE && this.getLatLngs && !this._layers) {
                 lastClicked = this;
-                if (this._map && !map) { map = this._map; W.__akMap = map; }
+                setMap(this._map);
             }
             return origFire.apply(this, arguments);
         };
-
-        // ---- API ----
-        W.akMove = {
-            moveDefect,                                  // (source, target, opts) -> Promise<result>
-            defectAt: ll => (map ? defectAt(ll) : null), // defect layer containing a lat/lng
-            defectsAt: ll => (map ? defectsAt(ll) : []), // all defect layers containing a lat/lng
-            cell: l => cell(l),                          // { c, across, up, corners } in layer px
-            defectLayers: () => (map ? defectLayers() : []),
-            tableAt: ll => (map ? tableAt(map.latLngToLayerPoint(toLatLng(ll))) : null),
-            selected: () => resolveSource('selected'),
-            getMap,
-        };
-        W.akMoveModule = moveDefect; // console shortcut
         return true;
-    }
+    });
 
-    if (!apply()) {
-        const t = setInterval(() => { if (apply()) clearInterval(t); }, 100);
-        setTimeout(() => clearInterval(t), 30000);
-    }
+    // ---- API ----
+    W.akMove = {
+        moveDefect,                                          // (source, target, opts) -> Promise<result>
+        defectAt: ll => (akMap ? defectsAt(ll)[0] || null : null), // first defect layer containing a lat/lng
+        defectsAt: ll => (akMap ? defectsAt(ll) : []),       // all defect layers containing a lat/lng
+        cell,                                                // { c, across, up, corners } in layer px
+        defectLayers: () => (akMap ? defectLayers() : []),
+        tableAt: ll => (akMap ? tableAt(toLp(ll)) : null),
+        selected: () => resolveSource('selected'),
+        getMap,
+    };
+    W.akMoveModule = moveDefect; // console shortcut
 }
 moveModule();
 
-// Block move: move every defect in a block of modules by the same offset. Needs moveModule() loaded first (uses window.akMove).
-function blockMove(){
-    //   B (key or panel button)  enter block mode; press again to cancel
-    //   click 1  anchor module (stays put)
-    //   click 2  opposite corner, any direction: red outline, ✕ on modules holding a defect
-    //   click 3  destination anchor (green preview while hovering) -> confirm -> moves run -> keep / undo
-    //   Esc      cancel while picking; while moving, Esc/Space/Ctrl+R/F5 ask first
-    //   window.akBlockMove = { start, cancel, mode }   window.akBlockLast = record of the last run
 
+// =====================================================================
+// Block move: move every defect in a block of modules by the same offset (uses window.akMove)
+//   B (key or panel button)  enter block mode; press again to cancel
+//   click 1  anchor module (stays put)
+//   click 2  opposite corner, any direction: red outline, ✕ on modules holding a defect
+//   click 3  destination anchor (green preview while hovering) -> confirm -> moves run -> keep / undo
+//   Esc      cancel while picking; while moving, Esc/Space/Ctrl+R/F5 ask first
+//   window.akBlockMove = { start, cancel, mode }   window.akBlockLast = record of the last run
+// =====================================================================
+function blockMove(){
     // ---- settings ----
     const KEY = 'b';
-    const MAX_CELLS = 2000;        // refuse silly blocks
-    const MAX_PREVIEW_X = 400;     // above this many cells the hover preview shows the outline only
-    const TOAST_MS = 2200;
+    const MAX_CELLS = 2000;          // refuse silly blocks
+    const MAX_PREVIEW_X = 400;       // above this many cells the hover preview shows the outline only
     const TABLE_PANE = 'sgTablePane';
     const MARK_PANE = 'akBlockPane'; // our own pane above the defects
-    const RED = '#dc2626';
-    const GREEN = '#16a34a';
     // ------------------
 
-    const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-    let map = null, marks = null, preview = null, toastEl = null, toastTimer = null;
-    let mode = 'off';              // off | anchor | extent | source-set
-    let block = null;               // see onFirstClick / onSecondClick
-    let lastPreviewKey = null;
+    const toast = makeToast('ak-toast-bottom', 2200);
+    const err = msg => toast(msg, 'rgba(220,38,38,.92)');
+    const L = () => W.L;
+    const dot = (a, b) => a.x * b.x + a.y * b.y;
+    const len = a => Math.hypot(a.x, a.y);
 
-    // ---------- small helpers ----------
-    function toast(msg, isError){
-        if (!toastEl) {
-            toastEl = document.createElement('div');
-            toastEl.style.cssText = `position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:1000003;
-                padding:8px 16px; border-radius:6px; font:600 14px/1.3 Arial,sans-serif; color:#fff;
-                pointer-events:none; opacity:0; transition:opacity .15s ease; max-width:80vw; text-align:center;`;
-            document.body.appendChild(toastEl);
-        }
-        toastEl.textContent = msg;
-        toastEl.style.background = isError ? 'rgba(220,38,38,.92)' : 'rgba(0,0,0,.75)';
-        toastEl.style.opacity = '1';
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, TOAST_MS);
-    }
-
-    const svgCursor = (body, hx, hy) =>
-        `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'>${body}</svg>`)}") ${hx} ${hy}, crosshair`;
-    const anchorSvg = col => `<g fill='none' stroke='${col}' stroke-width='2.4' stroke-linecap='round'><circle cx='14' cy='5' r='2.6'/><line x1='14' y1='7.6' x2='14' y2='24'/><line x1='9' y1='11' x2='19' y2='11'/><path d='M5 17 Q6 24 14 24 Q22 24 23 17'/></g>`;
-    const ANCHOR_SVG = anchorSvg(RED);
-    const ANCHOR_GREEN_SVG = anchorSvg(GREEN);
-    const DOT_SVG = `<circle cx='14' cy='14' r='6' fill='${GREEN}' stroke='#fff' stroke-width='1.5'/>`;
-    const X_SVG = `<g stroke='${RED}' stroke-width='3.2' stroke-linecap='round'><line x1='7' y1='7' x2='21' y2='21'/><line x1='21' y1='7' x2='7' y2='21'/></g>`;
-    const X_FAINT_SVG = `<g stroke='${RED}' stroke-opacity='.55' stroke-width='2.6' stroke-linecap='round'><line x1='8' y1='8' x2='20' y2='20'/><line x1='20' y1='8' x2='8' y2='20'/></g>`;
-    const BAD_SVG = `<circle cx='14' cy='14' r='6' fill='#f59e0b'/>`;
-
-    const style = document.createElement('style');
-    style.textContent = `
-        .ak-block-anchor, .ak-block-anchor * { cursor: ${svgCursor(ANCHOR_SVG, 14, 14)} !important; }
-        .ak-block-extent, .ak-block-extent * { cursor: ${svgCursor(X_SVG, 14, 14)} !important; }
-        .ak-block-dest, .ak-block-dest * { cursor: ${svgCursor(ANCHOR_GREEN_SVG, 14, 14)} !important; }
-        .ak-block-mark { pointer-events: none; }
-    `;
-    document.head.appendChild(style);
+    let map = null, marks = null, preview = null, lastPreviewKey = null;
+    let mode = 'off';  // off | anchor | extent | dest | dest-set | running
+    let block = null;  // filled by onFirstClick / onSecondClick / onDestClick
 
     function setMode(m){
         mode = m;
@@ -1213,36 +4038,22 @@ function blockMove(){
     }
 
     // ---------- geometry (layer px) ----------
-    const L = () => W.L;
-    const ringPx = layer => layer.getLatLngs().flat(3).map(ll => map.latLngToLayerPoint(ll));
-    const dot = (a, b) => a.x * b.x + a.y * b.y;
-    const len = a => Math.hypot(a.x, a.y);
-
-    function pointInRing(p, ring){
-        let inside = false;
-        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-            const a = ring[i], b = ring[j];
-            if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-        }
-        return inside;
-    }
-
     const tables = () => Object.values(map._layers).filter(l => l.options && l.options.pane === TABLE_PANE && l.getLatLngs && !l._layers);
     const tableAtPx = p => tables().find(t => pointInRing(p, ringPx(t))) || null;
 
     // module size/orientation: taken from the nearest single-module defect
     function moduleVectors(nearPx){
-        const ds = W.akMove.defectLayers().map(l => ({ l, c: W.akMove.cell(l) })).filter(d => d.c.corners === 4);
+        const ds = W.akMove.defectLayers().map(l => W.akMove.cell(l)).filter(c => c.corners === 4);
         if (!ds.length) return null;
-        ds.sort((a, b) => a.c.c.distanceTo(nearPx) - b.c.c.distanceTo(nearPx));
-        return { across: ds[0].c.across, up: ds[0].c.up };
+        ds.sort((a, b) => a.c.distanceTo(nearPx) - b.c.distanceTo(nearPx));
+        return { across: ds[0].across, up: ds[0].up };
     }
 
     // table's bottom-left corner in module axes
     function tableOrigin(tbl, v){
-        const p = ringPx(tbl), ua = v.across.divideBy(len(v.across)), uu = v.up.divideBy(len(v.up));
+        const ua = v.across.divideBy(len(v.across)), uu = v.up.divideBy(len(v.up));
         let best = null;
-        for (const q of p) { const s = dot(q, ua) + dot(q, uu); if (!best || s < best.s) best = { q, s }; }
+        for (const q of ringPx(tbl)) { const s = dot(q, ua) + dot(q, uu); if (!best || s < best.s) best = { q, s }; }
         return best.q;
     }
 
@@ -1250,32 +4061,32 @@ function blockMove(){
     function snapModule(p, v){
         const tbl = tableAtPx(p);
         if (!tbl) return null;
-        const o = tableOrigin(tbl, v);
-        const d = p.subtract(o);
-        const la = len(v.across), lu = len(v.up);
-        const i = Math.floor(dot(d, v.across) / (la * la));
-        const j = Math.floor(dot(d, v.up) / (lu * lu));
+        const o = tableOrigin(tbl, v), d = p.subtract(o);
+        const i = Math.floor(dot(d, v.across) / dot(v.across, v.across));
+        const j = Math.floor(dot(d, v.up) / dot(v.up, v.up));
         const c = o.add(v.across.multiplyBy(i + 0.5)).add(v.up.multiplyBy(j + 0.5));
-        if (!pointInRing(c, ringPx(tbl))) return null;
-        return { tbl, c };
+        return pointInRing(c, ringPx(tbl)) ? { tbl, c } : null;
     }
 
-    // current module vectors (rescaled if zoom changed since they were measured)
+    // module vectors at the current zoom (measured at block.z)
     function vecs(){
         const k = map.getZoomScale(map.getZoom(), block.z);
         return { across: block.across.multiplyBy(k), up: block.up.multiplyBy(k) };
     }
 
-    // block between the first corner and point c (both module centres), normalised to bottom-left origin
+    // block between the anchor and point c (module centres); origin = bottom-left cell, (ai, aj) = anchor's cell
     function blockBetween(c){
         const { across, up } = vecs();
-        const A = map.latLngToLayerPoint(block.first);
-        const d = c.subtract(A);
+        const A = map.latLngToLayerPoint(block.first), d = c.subtract(A);
         const dx = Math.round(dot(d, across) / dot(across, across));
         const dy = Math.round(dot(d, up) / dot(up, up));
         const origin = A.add(across.multiplyBy(Math.min(0, dx))).add(up.multiplyBy(Math.min(0, dy)));
-        // ai/aj: where the anchor (first click) sits inside the block
         return { origin, nx: Math.abs(dx) + 1, ny: Math.abs(dy) + 1, ai: Math.max(0, -dx), aj: Math.max(0, -dy), across, up };
+    }
+    // destination block whose anchor cell lands on point a
+    function destBlock(a){
+        const { across, up } = vecs();
+        return { origin: a.subtract(across.multiplyBy(block.ai)).subtract(up.multiplyBy(block.aj)), nx: block.nx, ny: block.ny, across, up };
     }
     const cellPx = (b, i, j) => b.origin.add(b.across.multiplyBy(i)).add(b.up.multiplyBy(j));
     function outlineLatLngs(b){
@@ -1302,17 +4113,26 @@ function blockMove(){
         ensureLayers();
         L().marker(latlng, { icon: icon(svg, size), pane: MARK_PANE, interactive: false, keyboard: false }).addTo(group);
     }
-    function outline(group, b, dashed, col = RED){
+    function polygon(group, latlngs, col, dashed){
         ensureLayers();
-        L().polygon(outlineLatLngs(b), {
-            pane: MARK_PANE, interactive: false, color: col, weight: 2.5, fill: true, fillColor: col, fillOpacity: 0.06,
-            dashArray: dashed ? '6 5' : null,
-        }).addTo(group);
+        L().polygon(latlngs, { pane: MARK_PANE, interactive: false, color: col, weight: 2.5, fillColor: col, fillOpacity: 0.06,
+            dashArray: dashed ? '6 5' : null }).addTo(group);
     }
+    const outline = (group, b, dashed, col = RED) => polygon(group, outlineLatLngs(b), col, dashed);
+    const landMark = (group, p) => { const ok = tableAtPx(p); mark(group, map.layerPointToLatLng(p), ok ? ICON.dot : ICON.x, ok ? 14 : 18); return !!ok; };
     const clearMarks = () => { if (marks) marks.clearLayers(); };
     const clearPreview = () => { if (preview) preview.clearLayers(); lastPreviewKey = null; };
 
     // ---------- flow ----------
+    function start(){
+        if (mode === 'running') return;
+        if (mode !== 'off') { cancel('Block move cancelled'); return; }
+        if (!map) { err('Block move: map not ready'); return; }
+        clearMarks(); clearPreview(); block = null;
+        setMode('anchor');
+        toast('Block move: click the anchor module');
+    }
+
     function cancel(msg){
         setMode('off'); block = null; clearMarks(); clearPreview();
         W.akBlock = null;
@@ -1322,99 +4142,126 @@ function blockMove(){
     function onFirstClick(latlng){
         const p = map.latLngToLayerPoint(latlng);
         const v = moduleVectors(p);
-        if (!v) { cancel(); toast('Block move: no single-module defect on the map to measure module size from', true); return; }
+        if (!v) { cancel(); err('Block move: no single-module defect on the map to measure module size from'); return; }
         const s = snapModule(p, v);
-        if (!s) { cancel(); toast('Block move: that isn\'t a module (cancelled)', true); return; }
+        if (!s) { cancel(); err('Block move: that isn\'t a module (cancelled)'); return; }
         block = { first: map.layerPointToLatLng(s.c), across: v.across, up: v.up, z: map.getZoom() };
         clearMarks();
-        mark(marks, block.first, ANCHOR_SVG, 24);
+        mark(marks, block.first, ICON.anchor, 24);
         setMode('extent');
-        toast('First corner set: click the opposite corner of the block');
+        toast('Anchor set: click the opposite corner of the block');
     }
 
-    // hover preview (UI only)
-    let rafPending = false, lastMove = null;
-    function onMove(e){
-        if ((mode !== 'extent' && mode !== 'dest') || !inMap(e)) return;
-        lastMove = e;
-        if (rafPending) return;
-        rafPending = true;
-        requestAnimationFrame(() => {
-            rafPending = false;
-            if (mode === 'extent') drawPreview(lastMove); else if (mode === 'dest') drawDestPreview(lastMove);
+    // hover preview of the source block (UI only)
+    function drawPreview(e){
+        const s = snapModule(map.latLngToLayerPoint(map.mouseEventToLatLng(e)), vecs());
+        if (!s) { if (lastPreviewKey) clearPreview(); return; }
+        const b = blockBetween(s.c);
+        const key = `${Math.round(b.origin.x)},${Math.round(b.origin.y)},${b.nx},${b.ny}`;
+        if (key === lastPreviewKey) return;
+        clearPreview();
+        lastPreviewKey = key;
+        outline(preview, b, true);
+        if (b.nx * b.ny > MAX_PREVIEW_X) return;
+        for (let j = 0; j < b.ny; j++) for (let i = 0; i < b.nx; i++)
+            if (i !== b.ai || j !== b.aj) mark(preview, map.layerPointToLatLng(cellPx(b, i, j)), ICON.xFaint, 16);
+    }
+
+    function onSecondClick(latlng){
+        const s = snapModule(map.latLngToLayerPoint(latlng), vecs());
+        if (!s) { err('Block move: that isn\'t a module: pick the opposite corner again'); return; }
+        const b = blockBetween(s.c);
+        if (b.nx * b.ny > MAX_CELLS) { err(`Block move: too big (${b.nx * b.ny} modules)`); return; }
+
+        // every cell centre must land on a module
+        const cells = [], missing = [];
+        for (let j = 0; j < b.ny; j++) for (let i = 0; i < b.nx; i++) {
+            const c = cellPx(b, i, j);
+            (tableAtPx(c) ? cells : missing).push({ i, j, ll: map.layerPointToLatLng(c) });
+        }
+        clearPreview();
+        if (missing.length) {
+            err(`Block move: ${missing.length} of ${b.nx * b.ny} cells have no module under them: pick a different corner`);
+            missing.forEach(m => mark(preview, m.ll, ICON.bad, 12));
+            setTimeout(() => { if (mode === 'extent') clearPreview(); }, 1500);
+            return;
+        }
+
+        // every defect in the block (a module can hold several)
+        const defects = [];
+        for (const c of cells)
+            for (const d of W.akMove.defectsAt(c.ll))
+                if (W.akMove.cell(d).corners === 4 && !defects.some(x => x.layer === d)) defects.push({ ...c, layer: d });
+
+        Object.assign(block, {
+            origin: map.layerPointToLatLng(b.origin), ai: b.ai, aj: b.aj, nx: b.nx, ny: b.ny,
+            defects, outline: outlineLatLngs(b),
         });
+
+        clearMarks();
+        outline(marks, b, false);
+        defects.forEach(d => (d.i !== b.ai || d.j !== b.aj) && mark(marks, d.ll, ICON.x, 18)); // anchor cell keeps just the anchor
+        mark(marks, block.first, ICON.anchor, 24);
+        setMode('dest');
+        toast(`Source block: ${b.nx} × ${b.ny} modules, ${defects.length} defect${defects.length === 1 ? '' : 's'}. Now click the destination anchor`);
+        W.akBlock = block; // for console inspection
     }
 
-    // destination preview (UI only): green outline + green anchor; green dot where each defect would land on a module,
-    // red ✕ where it would land off a module. Off a module the outline just follows the cursor.
-    // destination block whose anchor cell (ai, aj) lands on point a
-    function destBlock(a){
-        const { across, up } = vecs();
-        return { origin: a.subtract(across.multiplyBy(block.ai)).subtract(up.multiplyBy(block.aj)), nx: block.nx, ny: block.ny, across, up };
-    }
+    // hover preview of the destination (UI only): green dot = lands on a module, red ✕ = off a module
     function drawDestPreview(e){
-        if (mode !== 'dest' || !block) return;
         const raw = map.latLngToLayerPoint(map.mouseEventToLatLng(e));
         const s = snapModule(raw, vecs());
-        const { across, up } = vecs();
-        const a = s ? s.c : raw;  // destination anchor; block sits around it like the source does
-        const b = destBlock(a);
         const key = s ? `${Math.round(s.c.x)},${Math.round(s.c.y)}` : 'raw';
         if (s && key === lastPreviewKey) return;
+        const a = s ? s.c : raw;
+        const b = destBlock(a);
         clearPreview();
         lastPreviewKey = key;
         outline(preview, b, true, GREEN);
-        mark(preview, map.layerPointToLatLng(a), ANCHOR_GREEN_SVG, 24);
-        if (!s) return;
-        for (const d of block.defects) {
-            const p = cellPx(b, d.i, d.j);
-            mark(preview, map.layerPointToLatLng(p), tableAtPx(p) ? DOT_SVG : X_SVG, tableAtPx(p) ? 14 : 18);
-        }
+        mark(preview, map.layerPointToLatLng(a), ICON.anchorGreen, 24);
+        if (s) block.defects.forEach(d => landMark(preview, cellPx(b, d.i, d.j)));
     }
 
     function onDestClick(latlng){
         const s = snapModule(map.latLngToLayerPoint(latlng), vecs());
-        if (!s) { toast('Block move: pick a module for the destination anchor', true); return; }
+        if (!s) { err('Block move: pick a module for the destination anchor'); return; }
         const { across, up } = vecs();
         const b = destBlock(s.c);
         // destination exactly on top of the source would move every defect onto itself forever
-        const src0 = map.latLngToLayerPoint(block.origin);
-        if (b.origin.distanceTo(src0) < 0.5 * Math.min(across.distanceTo([0, 0]), up.distanceTo([0, 0]))) {
-            toast('Block move: destination is the same as the source: pick a different module', true); return;
+        if (b.origin.distanceTo(map.latLngToLayerPoint(block.origin)) < 0.5 * Math.min(len(across), len(up))) {
+            err('Block move: destination is the same as the source: pick a different module'); return;
         }
-        const targets = block.defects.map(d => {
-            const p = cellPx(b, d.i, d.j);
-            return { ...d, to: map.layerPointToLatLng(p), ok: !!tableAtPx(p) };
-        });
-        block.dest = { anchor: map.layerPointToLatLng(s.c), outline: outlineLatLngs(b), targets };
-        const bad = targets.filter(t => !t.ok).length;
-        // keep the destination drawn (solid) next to the source
+
         clearPreview();
         outline(marks, b, false, GREEN);
-        mark(marks, block.dest.anchor, ANCHOR_GREEN_SVG, 24);
-        targets.forEach(t => mark(marks, t.to, t.ok ? DOT_SVG : X_SVG, t.ok ? 14 : 18));
+        mark(marks, map.layerPointToLatLng(s.c), ICON.anchorGreen, 24);
+        const targets = block.defects.map(d => {
+            const p = cellPx(b, d.i, d.j);
+            return { ...d, to: map.layerPointToLatLng(p), ok: landMark(marks, p) };
+        });
+        block.dest = { anchor: map.layerPointToLatLng(s.c), outline: outlineLatLngs(b), targets };
         setMode('dest-set');
-        const good = targets.filter(t => t.ok);
-        if (!good.length) { cancel(); toast('Block move: no defect would land on a module (cancelled)', true); return; }
-        // let the markers paint before the blocking confirm dialog
-        setTimeout(() => {
+
+        const good = targets.filter(t => t.ok).length, bad = targets.length - good;
+        if (!good) { cancel(); err('Block move: no defect would land on a module (cancelled)'); return; }
+        setTimeout(() => { // let the markers paint before the blocking dialog
             if (mode !== 'dest-set') return;
-            const msg = `Move ${good.length} defect${good.length === 1 ? '' : 's'} to the green block?` +
+            const ok = W.confirm(`Move ${good} defect${good === 1 ? '' : 's'} to the green block?` +
                 (bad ? `\n\n${bad} defect${bad === 1 ? '' : 's'} would land off a module and will be skipped.` : '') +
-                '\n\nThis saves each move to the database. When it finishes you can undo the whole move in one click.';
-            if (!W.confirm(msg)) { cancel('Block move cancelled'); return; }
-            runMoves(b);
+                '\n\nThis saves each move to the database. When it finishes you can undo the whole move in one click.');
+            if (ok) runMoves(b); else cancel('Block move cancelled');
         }, 50);
     }
 
     // ---------- run ----------
     let abort = false, guardOpen = false, passThrough = false;
+    const plural = n => `${n} defect${n === 1 ? '' : 's'}`;
+    const tail = r => (r.failed ? `, ${r.failed} failed (see console)` : '') + (r.stopped ? ', stopped early' : '');
 
-
-    // plan: [{ from: latlng, to: latlng, n?: max defects to take from this module }], run in order
+    // plan: [{ from, to, n? }] (n = max defects to take from that module), run in order
     async function runPlan(plan, label){
-        const mover = W.akMove;
         setMode('running'); abort = false;
+        akSpin(document.querySelector('.ak-panel [data-act="block"]'));   // block move started
         W.addEventListener('beforeunload', onUnload);
         const done = [];   // what actually moved, per module (used for undo)
         let moved = 0, failed = 0, k = 0;
@@ -1423,10 +4270,10 @@ function blockMove(){
             let here = 0;
             // keep moving until the module is empty: stacked defects may only get their own layer after the one above moves
             for (let guard = 0; guard < 20 && !abort && (s.n === undefined || here < s.n); guard++) {
-                const layer = mover.defectsAt(s.from)[0];
+                const layer = W.akMove.defectsAt(s.from)[0];
                 if (!layer) break;
                 toast(`${label}: module ${k} of ${plan.length}, ${moved} moved…`);
-                const r = await mover.moveDefect(layer, { latlng: s.to }, { quiet: true });
+                const r = await W.akMove.moveDefect(layer, { latlng: s.to }, { quiet: true });
                 if (r.ok) { moved++; here++; }
                 else { failed++; console.warn('[ak] block move skipped', r.reason, s); break; }
             }
@@ -1434,53 +4281,47 @@ function blockMove(){
             if (abort) break;
         }
         W.removeEventListener('beforeunload', onUnload);
-
         return { moved, failed, stopped: abort, done };
     }
 
     async function runMoves(b){
-        if (!W.akMove) { cancel(); toast('Block move: moveModule not loaded', true); return; }
-        // order so nothing lands on a defect that hasn't moved yet: furthest along the shift goes first
+        // furthest along the shift goes first, so a module is only moved into after it has been emptied
         const shift = b.origin.subtract(map.latLngToLayerPoint(block.origin));
-        const along = t => { const p = map.latLngToLayerPoint(t.ll); return p.x * shift.x + p.y * shift.y; };
+        const along = t => dot(map.latLngToLayerPoint(t.ll), shift);
         const plan = [];  // one entry per module (stacked defects share a cell)
         for (const t of block.dest.targets.filter(t => t.ok).sort((a, c) => along(c) - along(a)))
             if (!plan.some(c => c.i === t.i && c.j === t.j)) plan.push({ i: t.i, j: t.j, from: t.ll, to: t.to });
 
         const r = await runPlan(plan, 'Moving');
-        // record of this run: source/dest blocks + what moved where (also on window.akBlockLast)
         const record = { source: block.outline, dest: block.dest.outline, moves: r.done, at: new Date() };
         W.akBlockLast = record;
         cancel();
-        if (!r.moved) { toast(`Nothing moved${r.failed ? `, ${r.failed} failed (see console)` : ''}`, true); return; }
-        showResult(record, `Moved ${r.moved} defect${r.moved === 1 ? '' : 's'}` +
-            (r.failed ? `, ${r.failed} failed (see console)` : '') + (r.stopped ? ', stopped early' : '') + '.');
+        if (!r.moved) { err(`Nothing moved${tail(r)}`); return; }
+        keepOrUndo(record, `Moved ${plural(r.moved)}${tail(r)}.`);
     }
 
     // after a run: keep, or undo by replaying the record backwards (dest -> source, reverse order)
-    async function showResult(record, summary){
-        clearMarks(); ensureLayers();
-        const poly = (ll, col) => L().polygon(ll, { pane: MARK_PANE, interactive: false, color: col, weight: 2.5, fillColor: col, fillOpacity: 0.06 }).addTo(marks);
-        poly(record.source, RED); poly(record.dest, GREEN);
-        await new Promise(r => setTimeout(r, 50));   // let the outlines paint before the blocking dialog
-        const keep = W.confirm(`${summary}\n\nKeep these moves?\n\nOK = keep\nCancel = undo (move everything back)`);
-        if (keep) { clearMarks(); toast(`Kept. ${summary}`); return; }
-
-        const back = record.moves.slice().reverse().map(m => ({ from: m.to, to: m.from, n: m.n }));
-        const r = await runPlan(back, 'Undoing');
+    async function keepOrUndo(record, summary){
+        clearMarks();
+        polygon(marks, record.source, RED);
+        polygon(marks, record.dest, GREEN);
+        await sleep(50);   // let the outlines paint before the blocking dialog
+        if (W.confirm(`${summary}\n\nKeep these moves?\n\nOK = keep\nCancel = undo (move everything back)`)) {
+            clearMarks(); toast(`Kept. ${summary}`); return;
+        }
+        akSpin(document.querySelector('.ak-panel [data-act="block"]'));   // undo started
+        const r = await runPlan(record.moves.slice().reverse().map(m => ({ from: m.to, to: m.from, n: m.n })), 'Undoing');
         clearMarks(); setMode('off');
-        toast(`Undone: ${r.moved} defect${r.moved === 1 ? '' : 's'} moved back` +
-            (r.failed ? `, ${r.failed} failed (see console)` : '') + (r.stopped ? ', stopped early' : ''), !!(r.failed || r.stopped));
+        (r.failed || r.stopped ? err : toast)(`Undone: ${plural(r.moved)} moved back${tail(r)}`);
     }
 
     // ---------- interruption guard (only while moving) ----------
     function onUnload(e){ e.preventDefault(); e.returnValue = ''; return ''; }
     const isReload = e => e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r');
-    // returns true when the key was caught
     function guardKey(e){
-        if (passThrough || !(e.key === 'Escape' || e.key === ' ' || isReload(e))) return false;
+        if (mode !== 'running' || passThrough || !(e.key === 'Escape' || e.key === ' ' || isReload(e))) return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-        if (e.type !== 'keydown' || e.repeat || guardOpen) return true;
+        if (e.type !== 'keydown' || e.repeat || guardOpen) return;
         guardOpen = true;
         const what = e.key === 'Escape' ? 'Stop' : e.key === ' ' ? 'Stop (Space)' : 'Reload';
         const copy = { key: e.key, code: e.code, keyCode: e.keyCode, which: e.which, bubbles: true, cancelable: true };
@@ -1494,93 +4335,32 @@ function blockMove(){
             if (!stop || mode !== 'running') return;
             abort = true;
             if (what === 'Reload') { W.removeEventListener('beforeunload', onUnload); W.location.reload(); return; }
-            toast('Stopping after the current move…', true);
+            err('Stopping after the current move…');
             if (e.key === ' ') {   // hand the Space press on to the page
                 passThrough = true;
                 try { target.dispatchEvent(new KeyboardEvent('keydown', copy)); } finally { passThrough = false; }
             }
         });
-        return true;
-    }
-    function drawPreview(e){
-        if (mode !== 'extent' || !block) return;
-        const p = map.latLngToLayerPoint(map.mouseEventToLatLng(e));
-        const s = snapModule(p, vecs());
-        if (!s) {
-            if (lastPreviewKey) { clearPreview(); clearMarks(); mark(marks, block.first, ANCHOR_SVG, 24); }
-            return;
-        }
-        const b = blockBetween(s.c);
-        const key = `${Math.round(b.origin.x)},${Math.round(b.origin.y)},${b.nx},${b.ny}`;
-        if (key === lastPreviewKey) return;
-        clearPreview();
-        lastPreviewKey = key;
-        outline(preview, b, true);
-        if (b.nx * b.ny <= MAX_PREVIEW_X) {
-            for (let j = 0; j < b.ny; j++) for (let i = 0; i < b.nx; i++) {
-                if (i === b.ai && j === b.aj) continue; // anchor cell
-                mark(preview, map.layerPointToLatLng(cellPx(b, i, j)), X_FAINT_SVG, 16);
-            }
-        }
-        // anchor stays on the first module clicked
-        clearMarks();
-        mark(marks, block.first, ANCHOR_SVG, 24);
-    }
-
-    function onSecondClick(latlng){
-        const p = map.latLngToLayerPoint(latlng);
-        const s = snapModule(p, vecs());
-        if (!s) { toast('Block move: that isn\'t a module: pick the opposite corner again', true); return; }
-        const b = blockBetween(s.c);
-        if (b.nx * b.ny > MAX_CELLS) { toast(`Block move: too big (${b.nx * b.ny} modules)`, true); return; }
-
-        // every cell centre must land on a module
-        const cells = [], missing = [];
-        for (let j = 0; j < b.ny; j++) for (let i = 0; i < b.nx; i++) {
-            const c = cellPx(b, i, j);
-            (tableAtPx(c) ? cells : missing).push({ i, j, ll: map.layerPointToLatLng(c) });
-        }
-        clearPreview();
-        if (missing.length) {
-            toast(`Block move: ${missing.length} of ${b.nx * b.ny} cells have no module under them: pick a different corner`, true);
-            missing.forEach(m => mark(preview, m.ll, BAD_SVG, 12));
-            setTimeout(() => { if (mode === 'extent') clearPreview(); }, 1500);
-            return;
-        }
-
-        // keep ✕ only on modules that hold a defect
-        const defects = [];
-        for (const c of cells) {
-            for (const d of W.akMove.defectsAt(c.ll))   // a module can hold several defects: take them all
-                if (W.akMove.cell(d).corners === 4 && !defects.some(x => x.layer === d)) defects.push({ ...c, layer: d });
-        }
-
-        block.anchor = block.first;                        // anchor never moves
-        block.origin = map.layerPointToLatLng(b.origin);  // bottom-left cell (internal)
-        block.ai = b.ai; block.aj = b.aj;
-        block.nx = b.nx; block.ny = b.ny;
-        block.cells = cells;
-        block.defects = defects;
-        block.outline = outlineLatLngs(b);
-
-        clearMarks();
-        outline(marks, b, false);
-        defects.forEach(d => (d.i !== b.ai || d.j !== b.aj) && mark(marks, d.ll, X_SVG, 18)); // anchor cell keeps just the anchor
-        mark(marks, block.anchor, ANCHOR_SVG, 24);
-        setMode('dest');
-        toast(`Source block: ${b.nx} × ${b.ny} modules, ${defects.length} defect${defects.length === 1 ? '' : 's'}. Now click the destination anchor`);
-        W.akBlock = block; // for console inspection
     }
 
     // ---------- input ----------
-    let downAt = null;
+    let downAt = null, rafPending = false, lastMove = null;
+    const picking = () => mode === 'anchor' || mode === 'extent' || mode === 'dest';
     function inMap(e){
-        const c = map && map.getContainer();
-        return c && e.target && c.contains(e.target) && !(e.target.closest && e.target.closest('.leaflet-control-container'));
+        const c = map.getContainer();
+        return e.target && c.contains(e.target) && !e.target.closest?.('.leaflet-control-container');
     }
 
-    const picking = () => mode === 'anchor' || mode === 'extent' || mode === 'dest';
-    function onDown(e){ if (picking()) downAt = { x: e.clientX, y: e.clientY }; }
+    function onMove(e){
+        if ((mode !== 'extent' && mode !== 'dest') || !inMap(e)) return;
+        lastMove = e;
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(() => {
+            rafPending = false;
+            if (mode === 'extent') drawPreview(lastMove); else if (mode === 'dest') drawDestPreview(lastMove);
+        });
+    }
 
     function onClick(e){
         if (!picking() || !inMap(e)) return;
@@ -1593,52 +4373,552 @@ function blockMove(){
     }
 
     function onKey(e){
+        if (mode === 'running') return;                     // handled by guardKey
         const a = document.activeElement;
         if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
-        if (mode === 'running') {
-            guardKey(e);
-            return;
-        }
         if (e.key === 'Escape' && mode !== 'off') { e.preventDefault(); cancel('Block move cancelled'); return; }
-        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
-        if (e.key.toLowerCase() !== KEY) return;
+        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.key.toLowerCase() !== KEY) return;
         e.preventDefault(); e.stopPropagation();
         start();
     }
 
-    // enter block-move mode (B key or the B button); pressing again while picking cancels
-    function start(){
-        if (mode === 'running') return;
-        if (mode !== 'off') { cancel('Block move cancelled'); return; }
-        if (!map) { toast('Block move: map not ready', true); return; }
-        clearMarks(); clearPreview(); block = null;
-        setMode('anchor');
-        toast('Block move: click the anchor module');
-    }
     W.akBlockMove = { start, cancel: () => mode !== 'running' && cancel('Block move cancelled'), mode: () => mode };
 
-    let started = false;
-    async function init(){
-        if (started) return true;
-        if (!W.akMove || !W.L) return false;
-        try { map = await W.akMove.getMap(); } catch (_) { return false; }
-        if (started) return true;
-        started = true;
+    onMap(m => {
+        map = m;
         document.addEventListener('keydown', onKey, true);
-        W.addEventListener('keydown', e => { if (mode === 'running') guardKey(e); }, true); // window capture: before the page's own handlers
-        W.addEventListener('keyup', e => { if (mode === 'running') guardKey(e); }, true);
-        W.addEventListener('keypress', e => { if (mode === 'running') guardKey(e); }, true);
-        document.addEventListener('mousedown', onDown, true);
+        ['keydown', 'keyup', 'keypress'].forEach(t => W.addEventListener(t, guardKey, true)); // window capture: before the page's handlers
+        document.addEventListener('mousedown', e => { if (picking()) downAt = { x: e.clientX, y: e.clientY }; }, true);
         document.addEventListener('mousemove', onMove, true);
         document.addEventListener('click', onClick, true);
         document.addEventListener('dblclick', e => { if (picking() && inMap(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
-        return true;
-    }
-
-    let tries = 0;
-    const t = setInterval(async () => {
-        if (++tries > 60) return clearInterval(t);
-        if (await init()) clearInterval(t);
-    }, 500);
+    });
 }
 blockMove();
+
+
+// =====================================================================
+// Defect filters: the page's "Filter by defect or status" box + our "Filter by root cause" box next to it.
+//   Anything that doesn't match is dimmed (the page's own handler re-downloaded the zone with the filter and only ran
+//   when a zone was picked in the navbar; it's replaced by this client-side dim).
+//   Within a box: any of the picks. Across types / statuses / root causes: all must match.
+//   Root cause list = causes present in the current zone (or site wide with "All Zones"), with counts.
+// =====================================================================
+
+function defectFilter(){
+    const BOX_W = '200px';   // width of each filter box (the page's was 400px)
+    let types = new Set(), statuses = new Set(), causes = new Set(), timer = null, causeEl = null;
+    const typeEl = () => document.getElementById('defectTypeFilter');
+    const picked = el => [...(el?.selectedOptions || [])].map(o => o.value);
+    const active = () => types.size > 0 || statuses.size > 0 || causes.size > 0;
+    // root causes are per defect type (Soiling is a different id under Hot Spot and under MHC), so they're matched by name
+    const causeOf = d => causeName(d.rootCauseId);
+    // QA status colours; any status not listed gets a hashed colour
+    const STATUS_COLOURS = { ready: '#16a34a', review: '#dc2626' };
+    const statusColour = s => STATUS_COLOURS[s] || causePalette([s])[s];
+    const match = d => (!types.size || types.has(String(d.defectTypeId)))
+        && (!statuses.size || statuses.has(d.qaStatus || 'ready'))
+        && (!causes.size || causes.has(causeOf(d)));
+    W.akFilter = { active: () => active(), match };   // Prev / Next skip anomalies the filters dim
+
+    // anomalies in scope: the current zone, or everything loaded when "All Zones" (-1) / no zone is selected
+    function inScope(){
+        const all = pageDefects();
+        const zoneSel = document.getElementById('selectedZone')?.value;
+        const zone = (document.getElementById('zoneId')?.textContent || '').trim();
+        return zoneSel && zoneSel !== '-1' && zone ? all.filter(e => !e.zone || e.zone === zone) : all;
+    }
+
+    function read(){
+        const v = picked(typeEl());
+        types = new Set(v.filter(x => !x.startsWith('status:')));
+        statuses = new Set(v.filter(x => x.startsWith('status:')).map(x => x.slice(7)));
+        causes = new Set(picked(causeEl));
+    }
+    function apply(){
+        const ok = new Map();   // layer -> any anomaly on that module matches
+        for (const e of pageDefects()) ok.set(e.layer, ok.get(e.layer) || match(e.defect));
+        for (const [layer, m] of ok) layer._path?.classList.toggle('ak-dim', active() && !m);
+    }
+
+    // hover preview: hovering a list entry shows that entry as if it were the only filter. Matching modules light up
+    // in that entry's colour (type / status / cause swatch), everything else is darkened, current filters ignored.
+    let previewed = [], previewKey = null;   // previewKey: the entry currently shown (one for the whole list, not per row)
+    function previewEnd(){
+        previewKey = null;
+        document.body.classList.remove('ak-preview');
+        for (const p of previewed) { p.classList.remove('ak-pshow'); p.style.fill = ''; }
+        previewed = [];
+    }
+    function preview(value, fromCause, colour){
+        const k = previewKey;
+        previewEnd();
+        previewKey = k;
+        const test = fromCause ? d => causeOf(d) === value
+            : value.startsWith('status:') ? d => (d.qaStatus || 'ready') === value.slice(7)
+            : d => String(d.defectTypeId) === value;
+        const hit = new Set();
+        for (const e of pageDefects()) if (test(e.defect)) hit.add(e.layer);
+        for (const l of hit) { const p = l._path; if (!p) continue;
+            p.classList.add('ak-pshow'); if (colour) p.style.fill = colour; previewed.push(p); }
+        document.body.classList.add('ak-preview');
+    }
+    document.addEventListener('mouseover', e => {
+        const li = e.target.closest?.('.select2-results__option');
+        const ul = li?.closest('#select2-defectTypeFilter-results, #select2-akRootCauseFilter-results');
+        if (!ul) { if (previewed.length || document.body.classList.contains('ak-preview')) previewEnd(); return; }
+        // select2 doesn't keep the option in jQuery data; its li id is "select2-<select>-result-<rand>-<value>"
+        const value = (/-result-[^-]+-(.*)$/.exec(li.id || '') || [])[1];
+        const sel = document.getElementById(ul.id.includes('akRootCause') ? 'akRootCauseFilter' : 'defectTypeFilter');
+        const opt = value != null && [...(sel?.options || [])].find(o => o.value === value);
+        const key = ul.id + '|' + (opt && opt.value);
+        if (!opt || key === previewKey) return;          // same entry still hovered
+        previewKey = key;
+        preview(opt.value, ul.id.includes('akRootCause'), opt.dataset.akColour);
+    });
+    W.jQuery?.(document).on('select2:close.akPreview', previewEnd);
+
+    // counts per option: unique anomalies (a group counts once) in scope, "14 (13%)"
+    function countBy(keyOf){
+        const sets = {}, all = new Set();
+        for (const e of inScope()) {
+            const id = e.num || e.module?.id || e.ll.toString();
+            all.add(id);
+            (sets[keyOf(e.defect)] ||= new Set()).add(id);
+        }
+        const out = {};
+        for (const k in sets) out[k] = `${sets[k].size} (${(sets[k].size / (all.size || 1) * 100).toFixed(1)}%)`;
+        return out;
+    }
+    const zero = '0 (0.0%)';
+
+    // the page's type / status options just get a count (their text is left alone)
+    function countTypes(){
+        const t = countBy(d => String(d.defectTypeId)), s = countBy(d => 'status:' + (d.qaStatus || 'ready'));
+        for (const o of typeEl()?.options || []) {
+            o.dataset.akCount = (o.value.startsWith('status:') ? s : t)[o.value] || zero;
+            const col = o.value.startsWith('status:') ? statusColour(o.value.slice(7)) : DEFECT_TYPE_COLOURS[o.value];
+            if (col) o.dataset.akColour = col;
+        }
+    }
+
+    // root cause options: causes present in scope, most common first; keeps the current picks
+    function fillCauses(){
+        if (!causeEl) return;
+        const counts = countBy(causeOf);   // keyed by cause name: "Soiling" under Hot Spot and under MHC is one option
+        const pal = causePalette(pageDefects().map(e => causeOf(e.defect)));   // same colours as the leaf mode
+        const keep = new Set(picked(causeEl));
+        const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+        const html = Object.keys(counts).sort((a, b) => parseFloat(counts[b]) - parseFloat(counts[a]))
+            .map(n => `<option value="${esc(n)}" data-ak-count="${counts[n]}" data-ak-colour="${pal[n] || ''}"${keep.has(n) ? ' selected' : ''}>${esc(n)}</option>`).join('');
+        if (html === causeEl._akHtml) return;
+        causeEl._akHtml = html;
+        causeEl.innerHTML = html;
+        W.jQuery(causeEl).trigger('change.select2');   // redraw select2's chips only
+    }
+
+    const refresh = () => { clearTimeout(timer); timer = setTimeout(() => { countTypes(); fillCauses(); read(); if (active()) apply(); }, 100); };
+
+    // dropdown rows: name left, count right (the chips in the box show the name only)
+    const row = o => {
+        if (!o.element) return o.text;
+        const r = document.createElement('span'), sw = document.createElement('span'), n = document.createElement('span'), c = document.createElement('span');
+        const col = o.element.dataset.akColour;
+        r.className = 'ak-opt'; sw.className = 'ak-sw'; n.textContent = o.text; c.textContent = o.element.dataset.akCount || '';
+        if (col) { sw.style.background = col; r.style.background = `color-mix(in srgb, ${col} 22%, transparent)`; }   // swatch + tinted row
+        r.append(sw, n, c);
+        return W.jQuery(r);
+    };
+    const s2 = placeholder => ({ closeOnSelect: false, multiple: true, placeholder, width: BOX_W, dropdownAutoWidth: true, templateResult: row });
+
+    whenReady(() => {
+        const $ = W.jQuery, el = typeEl();
+        if (!$ || !el || !akMap || !$(el).data('select2')) return false;   // select2 is set up right after the page's handler
+        ($._data(el, 'events')?.change || []).filter(h => !h.namespace).forEach(h => $(el).off('change', h.handler));
+        $(el).select2('destroy').select2(s2('-- Filter by defect or status --'));   // same box, plus counts + our width
+        $(el).on('change.akFilter', () => { read(); apply(); });
+
+        causeEl = document.createElement('select');
+        causeEl.id = 'akRootCauseFilter';
+        causeEl.multiple = true;
+        $(el).next('.select2-container').after(causeEl);
+        $(causeEl).select2(s2('-- Filter by root cause --'));
+        $(causeEl).on('change.akFilter', () => { read(); apply(); });
+
+        // zone changes (navbar, hierarchy, flyby...) all end in the page writing the zone name into #zoneId
+        akMap.on('layeradd layerremove', refresh);           // zone loads, new / moved anomalies
+        $('#selectedZone').on('change.akFilter', refresh);
+        const zoneEl = document.getElementById('zoneId');
+        if (zoneEl) new MutationObserver(refresh).observe(zoneEl, { childList: true, characterData: true, subtree: true });
+        countTypes(); fillCauses(); read(); apply();
+        return true;
+    }, 300, 60000);
+}
+defectFilter();
+
+
+// =====================================================================
+// Root cause colours: the leaf button on the panel colours anomalies by root cause instead of defect type.
+//   Each cause's hue order comes from a hash of its name; the causes used on this site are then spaced evenly round
+//   the colour wheel. Same set of causes = same colours on every site. Colours are fully saturated, with lightness
+//   chosen so overall brightness stays away from white / black (so dark mode inverts cleanly).
+// =====================================================================
+function causePalette(names){
+    // ---- settings ----
+    const SAT = 95;                           // % saturation: vivid, not muddy
+    const Y_MIN = 0.10, Y_MAX = 0.55;         // allowed perceived brightness (0 black .. 1 white), on the colour as a whole
+    const SPLIT_AT = 7;                       // with this many causes or more, alternate light / dark between neighbours
+    // ------------------
+    const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
+    const list = [...new Set(names)].sort().map(n => ({ n, h: hash(n) % 360 }));
+    const n = list.length;
+    if (!n) return {};
+
+    // hues: keep the hash order round the wheel, but space them EVENLY (max separation for this site's set).
+    // the whole ring is rotated to sit as close as possible to the hashed hues, so colours stay stable per cause set.
+    list.sort((a, b) => a.h - b.h || (a.n < b.n ? -1 : 1));
+    const step = 360 / n;
+    let sx = 0, sy = 0;
+    list.forEach((x, i) => { const r = (x.h - i * step) * Math.PI / 180; sx += Math.cos(r); sy += Math.sin(r); });
+    const base = Math.atan2(sy, sx) * 180 / Math.PI;
+    list.forEach((x, i) => { x.h = ((base + i * step) % 360 + 360) % 360; });
+
+    // lightness: fully saturated hue, then pick the lightness that puts its overall brightness (luminance) in range.
+    // bright hues (yellow, cyan, green) get darkened a little, dark ones (blue, purple) lightened; red stays red.
+    const lum = (h, l) => {
+        const s = SAT / 100, L = l / 100, k = m => (m + h / 30) % 12, a = s * Math.min(L, 1 - L);
+        const f = m => L - a * Math.max(-1, Math.min(k(m) - 3, 9 - k(m), 1));
+        const lin = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        return 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
+    };
+    const lightFor = (h, yLo, yHi) => {
+        const y = lum(h, 50);
+        const target = Math.min(yHi, Math.max(yLo, y));
+        if (target === y) return 50;
+        let lo = target < y ? 15 : 50, hi = target < y ? 50 : 85;
+        for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; lum(h, m) < target ? lo = m : hi = m; }
+        return (lo + hi) / 2;
+    };
+    const mid = (Y_MIN + Y_MAX) / 2;
+    return Object.fromEntries(list.map((x, i) => {
+        // many causes: neighbours alternate between the darker and lighter half of the range
+        const [yLo, yHi] = n >= SPLIT_AT ? (i % 2 ? [mid, Y_MAX] : [Y_MIN, mid * 0.8]) : [Y_MIN, Y_MAX];
+        return [x.n, `hsl(${Math.round(x.h)}, ${SAT}%, ${Math.round(lightFor(x.h, yLo, yHi))}%)`];
+    }));
+}
+
+// Module colour modes (only one at a time): 'cause' (leaf) = by root cause, 'modified' (clock) = by last modified time,
+//   oldest red -> magenta -> blue -> cyan newest (ranked, so clustered times still spread out). Turning one on turns
+//   the other off; turning it off goes back to the page's defect-type colours.
+function causeColours(){
+    const KEY = 'akColourMode';
+    // age scale like star colours: old = red/orange -> magenta -> blue -> cyan = new (skips yellow / white, visible in light mode)
+    const HUE_OLD = 25, HUE_NEW = 190 - 360;   // hue runs 25 -> 0 -> 300 -> 190, i.e. the long way round, away from yellow/green
+    let mode = localStorage.getItem(KEY) || (localStorage.getItem('akCauseColours') === 'true' ? 'cause' : 'off');
+    let on = mode !== 'off', colourOf = new WeakMap(), palette = {}, timer = null;
+    const heat = t => {   // 0 = old .. 1 = new
+        const h = HUE_OLD + (HUE_NEW - HUE_OLD) * Math.max(0, Math.min(1, t));
+        return `hsl(${Math.round((h + 360) % 360)}, 85%, 48%)`;
+    };
+    const modTime = d => Date.parse(String(d.modifiedDate || d.createdDate || '').replace(' ', 'T')) || 0;
+
+    // palette from the causes used on this site, then layer -> colour of its (first) anomaly's cause
+    function index(){
+        const all = pageDefects();
+        colourOf = new WeakMap();
+        if (mode === 'cause') {
+            palette = causePalette(all.map(e => causeName(e.defect.rootCauseId)));
+            for (const e of all) if (!colourOf.has(e.layer)) colourOf.set(e.layer, palette[causeName(e.defect.rootCauseId)]);
+        } else if (mode === 'modified') {
+            // module time = its most recently modified anomaly; colour by rank among the site's distinct times
+            const t = new Map();
+            for (const e of all) t.set(e.layer, Math.max(t.get(e.layer) || 0, modTime(e.defect)));
+            const ranks = [...new Set(t.values())].sort((a, b) => a - b), n = ranks.length;
+            const rank = new Map(ranks.map((v, i) => [v, n > 1 ? i / (n - 1) : 1]));
+            for (const [layer, v] of t) colourOf.set(layer, heat(rank.get(v)));
+        }
+    }
+    function restyle(){
+        const sg = pageSolarGain();
+        for (const e of pageDefects()) {
+            if (on) e.layer.setStyle({});                                  // patched setStyle swaps the colour in
+            else sg?.updateModuleStyle ? sg.updateModuleStyle(e.module) : e.layer.setStyle({});   // page's own type colour back
+        }
+    }
+    // age mode: briefly blink the most recently modified module of each zone ("where you left off")
+    function blinkNewest(){
+        if (mode !== 'modified') return;
+        const best = new Map();   // zone -> { t, layers }
+        for (const e of pageDefects()) {
+            const t = modTime(e.defect), b = best.get(e.zone);
+            if (!b || t > b.t) best.set(e.zone, { t, layers: new Set([e.layer]) });
+            else if (t === b.t) b.layers.add(e.layer);
+        }
+        for (const { layers } of best.values()) for (const l of layers) {
+            const p = l._path;
+            if (!p) continue;
+            p.classList.remove('ak-newest'); void p.getBBox?.();   // restart the animation
+            p.classList.add('ak-newest');
+            p.addEventListener('animationend', () => p.classList.remove('ak-newest'), { once: true });
+        }
+    }
+    function setMode(m, temp){   // temp: not saved, no blink (R / T list preview)
+        mode = m; on = m !== 'off';
+        if (!temp) localStorage.setItem(KEY, mode);
+        document.body.classList.toggle('ak-age', mode === 'modified');   // age mode: fuller fill (css)
+        if (on) index();
+        restyle();
+        if (!temp) setTimeout(blinkNewest, 50);
+        return mode;
+    }
+    // new zone loaded: blink its newest once it has drawn
+    const onZone = () => setTimeout(blinkNewest, 1200);
+    document.addEventListener('change', e => { if (e.target?.id === 'selectedZone') onZone(); }, true);
+    whenReady(() => { const $ = W.jQuery; if (!$ || !$('#selectedZone').length) return false; $('#selectedZone').on('change.akBlink', onZone); return true; }, 300, 60000);   // select2 fires jQuery-only change
+    whenReady(() => {
+        const L = W.L;
+        if (!L?.Path || !akMap || !pageSolarGain()) return false;
+        const P = L.Path.prototype;
+        if (!P._akCause) {
+            P._akCause = true;
+            const orig = P.setStyle;
+            P.setStyle = function(style){   // every page restyle (select, highlight, QA...) keeps the cause colour
+                const c = on && colourOf.get(this);
+                return orig.call(this, c ? { ...style, fillColor: c } : style);
+            };
+        }
+        akMap.on('layeradd', () => { if (on) { clearTimeout(timer); timer = setTimeout(() => { index(); restyle(); }, 100); } });   // zone loads, moves, edits
+        if (on) setMode(mode);
+        return true;
+    }, 300, 60000);
+
+    // toggling a mode on replaces the other; toggling it off goes to plain (doesn't bring the other back)
+    const toggle = m => { saved = null; setMode(mode === m ? 'off' : m); };   // a real choice cancels any R / T preview
+    W.akCauseColours = { toggle: () => toggle('cause'), isOn: () => mode === 'cause', palette: () => palette };   // console: akCauseColours.palette()
+    W.akModColours = { toggle: () => toggle('modified'), isOn: () => mode === 'modified' };
+    // colouring modes, in cycle order (panel button + Z). Add a mode here + in index() to extend; first = page default.
+    const MODES = [
+        { id: 'off',      icon: 'fa-paint-brush', name: 'defect type' },
+        { id: 'cause',    icon: 'fa-leaf',        name: 'root cause' },
+        { id: 'modified', icon: 'fa-clock-o',     name: 'modification age: older = red, newer = cyan, blinking = newest' },
+    ];
+    const cycleToast = makeToast('ak-toast-bottom', 1200);
+    const curMode = () => MODES.find(x => x.id === mode) || MODES[0];
+    const pickMode = m => { saved = null; setMode(m.id); cycleToast('Colouring: ' + m.name.split(':')[0]); return true; };
+    W.akColourCycle = () => pickMode(MODES[(MODES.indexOf(curMode()) + 1) % MODES.length]);
+    W.akColourMode = () => curMode();   // panel button: icon + highlighted when not the default
+    // the panel button's tooltip lists every mode with its Z + number
+    W.akColourTitle = () => ['Colouring', 'Z : cycle', ...MODES.map((m, i) => `Z + ${i + 1} : ${m.name.split(':')[0]}`)].join('\n');
+
+    // Z tapped = next mode; Z held + 1..9 = that mode (released without a number = still a tap)
+    let zDown = false, zUsed = false;
+    const typingIn = () => { const a = document.activeElement;
+        return a && ((a.tagName === 'INPUT' && !a.matches('.ak-panel input[type=number]')) || a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'SELECT' && !a.closest('.ak-panel .ak-sel'))); };
+    addEventListener('keydown', e => {
+        if (e.ctrlKey || e.altKey || e.metaKey || typingIn()) return;
+        if (e.code === 'KeyZ') {
+            e.preventDefault(); e.stopImmediatePropagation();
+            if (!e.repeat) { zDown = true; zUsed = false; }
+            return;
+        }
+        if (zDown && /^Digit[1-9]$/.test(e.code)) {               // before the defect-number search sees it
+            e.preventDefault(); e.stopImmediatePropagation();
+            const m = MODES[+e.code.slice(5) - 1];
+            if (m) pickMode(m);
+            zUsed = true;
+        }
+    }, true);
+    addEventListener('keyup', e => {
+        if (e.code !== 'KeyZ' || !zDown) return;
+        zDown = false;
+        if (!zUsed) W.akColourCycle();
+    }, true);
+    addEventListener('blur', () => { zDown = false; });
+    // temporary mode while the R / T list is open, then back to whatever was on
+    let saved = null;
+    W.akColourTemp = {
+        set: m => { if (saved === null) saved = mode; if (mode !== m) setMode(m, true); },
+        restore: () => { if (saved === null) return; const m = saved; saved = null; if (mode !== m) setMode(m, true); },
+    };
+}
+causeColours();
+
+
+// =====================================================================
+// Zone outlines: the page's "Toggle Zone Bounds" button now draws every zone's outline (from solarGain.flights:
+//   polygon if the zone has one, else its GPS bounds box), each in its own colour (hash of the name) with the name
+//   on top. The current zone is also filled. Drawn below the modules. On by default, remembered.
+// =====================================================================
+function zoneOutlines(){
+    // ---- settings ----
+    const WEIGHT = 2, CURRENT_WEIGHT = 3;
+    const CURRENT_FILL = 0.12;      // fill opacity of the current zone
+    const DIM_OPACITY = 0.5;        // other zones' outline + name while a zone is selected
+    const KEY = 'akZoneOutlines';
+    // ------------------
+
+    let on = localStorage.getItem(KEY) !== 'false', group = null, zones = [];
+    const btn = () => document.getElementById('showBounds');
+    const hue = name => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
+    // other zones while one is selected: darker, greyer and fainter, so the current one stands out
+    const colour = (name, dim) => dim ? `hsl(${hue(name)}, 35%, 30%)` : `hsl(${hue(name)}, 75%, 45%)`;
+    const currentZone = () => (document.getElementById('zoneId')?.textContent || '').trim();
+
+    // [{ name, latlngs }] from the page's flights
+    function readZones(sg){
+        const out = [];
+        for (const f of sg.flights || []) {
+            const name = String(f.zone || '');
+            if (!name || f.flightId === -1) continue;
+            const poly = f.getPolygon?.();
+            const b = f.getBounds?.();
+            const latlngs = poly ? poly.coordinates[0].map(([lng, lat]) => [lat, lng])
+                : b ? [[b[1], b[0]], [b[1], b[2]], [b[3], b[2]], [b[3], b[0]]] : null;
+            if (latlngs) out.push({ name, latlngs });
+        }
+        return out;
+    }
+
+    function draw(){
+        const L = W.L, map = akMap;
+        if (!group) {
+            const p = map.createPane('akZonePane');
+            p.style.zIndex = 350; p.style.pointerEvents = 'none';   // above the base map tiles, below everything drawn by the page
+            group = L.layerGroup().addTo(map);
+        }
+        group.clearLayers();
+        const cur = currentZone();
+        // off: only the current zone (if one is selected), faint outline + name, no fill
+        for (const z of on ? zones : zones.filter(x => x.name === cur)) {
+            const isCur = z.name === cur, dim = !!cur && !isCur && zones.some(x => x.name === cur);
+            const c = colour(z.name, dim), op = dim || !on ? DIM_OPACITY : .9;
+            L.polygon(z.latlngs, { pane: 'akZonePane', interactive: false, color: c, weight: on && isCur ? CURRENT_WEIGHT : WEIGHT,
+                opacity: op, fill: on && isCur, fillColor: c, fillOpacity: CURRENT_FILL }).addTo(group);
+            const b = L.latLngBounds(z.latlngs);
+            L.marker([b.getNorth(), b.getCenter().lng], { pane: 'akZonePane', interactive: false, keyboard: false,
+                icon: L.divIcon({ className: 'ak-zone-label', iconSize: [0, 0],
+                    html: `<span style="color:${c};opacity:${op}">${z.name.replace(/</g, '&lt;')}</span>` }) }).addTo(group);
+        }
+    }
+
+    function setOn(v){
+        on = v;
+        localStorage.setItem(KEY, String(on));
+        btn()?.classList.toggle('btn-success', on);
+        draw();
+    }
+
+    whenReady(() => {
+        const sg = pageSolarGain();
+        if (!sg?.flights?.length || !btn()) return false;
+        zones = readZones(sg);
+        // the page's own single-zone box: switch it off and keep it off (zone loads re-apply _showBounds)
+        if (sg.layerControl) { sg.layerControl._showBounds = false; sg.layerControl._bbox?.removeFrom(akMap); }
+        btn().addEventListener('click', e => { e.stopImmediatePropagation(); e.preventDefault(); setOn(!on); }, true);
+        btn().removeAttribute('disabled');
+        const zoneEl = document.getElementById('zoneId');   // current zone changed: move the fill
+        if (zoneEl) new MutationObserver(() => draw()).observe(zoneEl, { childList: true, characterData: true, subtree: true });
+        setOn(on);
+        return true;
+    }, 300, 60000);
+}
+zoneOutlines();
+
+
+// =====================================================================
+// Frame order: join-the-dots lines through every anomaly in frame order (O button on the panel)
+//   Read instantly from the page's own module index (pageDefects), one chain per zone, ordered by frame then anomaly.
+//   green = frame went up, grey = same frame, blue = next module of the same anomaly (group), ring = same module again.
+// =====================================================================
+function frameOrder(){
+    // ---- settings ----
+    const LOOP_R = 7;              // px, radius of the "same module" ring
+    const WEIGHT = 2;              // px, line width
+    const ARC_BEND = 0.2;          // how much lines curve (0 = straight; 0.2 = bulge of ~10% of the line length)
+    const NEXT_COLOR = '#16a34a';  // frame went up
+    const SAME_LIGHT = '#4b5563';  // same frame: dark grey in light mode
+    const SAME_DARK = '#d1d5db';   // ...light grey in dark mode
+    const GROUP_COLOR = '#2563eb'; // between modules of the same anomaly (a group)
+    const START_COLOR = '#9333ea'; // ring on the first module of each zone
+    // ------------------
+
+    const toast = makeToast('ak-toast-bottom', 2500);
+    const isDark = () => document.body.classList.contains('anomaly-darkmode');
+    let on = false, group = null, entries = [];
+
+    // anomalies with a frame, sorted: zone, then frame, then anomaly number
+    function build(){
+        const list = [];
+        let noFrame = 0;
+        for (const d of pageDefects()) {
+            const frame = defectFrame(d.defect);
+            if (frame === null) { noFrame++; continue; }
+            // same module = same objectId (coordinates only as a fallback)
+            list.push({ ...d, frame, key: d.defect.objectId ?? d.ll.lat.toFixed(7) + ',' + d.ll.lng.toFixed(7) });
+        }
+        list.sort((a, b) => a.zone.localeCompare(b.zone, undefined, { numeric: true }) || a.frame - b.frame || (+a.num || 0) - (+b.num || 0));
+        return { list, noFrame };
+    }
+
+    // drawn in layer px and rebuilt on zoom, so line width / ring size stay the same on screen
+    function draw(){
+        const map = akMap, L = W.L;
+        if (!group) {
+            const p = map.createPane('akOrderPane');
+            p.style.zIndex = 680; p.style.pointerEvents = 'none';
+            group = L.layerGroup().addTo(map);
+            group.renderer = L.canvas({ pane: 'akOrderPane' });   // canvas so speedup's pan cache covers it
+        }
+        group.clearLayers();
+        const opts = { renderer: group.renderer, pane: 'akOrderPane', interactive: false };
+        const toLL = p => map.layerPointToLatLng(p);
+        // one multi-part polyline per colour (a handful of layers instead of one per arc: thousands of layers was the slow part)
+        const parts = new Map();   // colour -> [latlng[] ...]
+        const line = (pts, color) => { if (!parts.has(color)) parts.set(color, []); parts.get(color).push(pts.map(toLL)); };
+        const startRing = e => L.circleMarker(e.ll, { ...opts, radius: 6, color: START_COLOR, weight: 3, fill: false }).addTo(group);
+        // gentle arc bowing left of travel: going back along a row bows the other way, so it doesn't hide the first pass
+        const arc = (p, q) => {
+            const d = q.subtract(p), c = p.add(q).divideBy(2).add(L.point(d.y, -d.x).multiplyBy(ARC_BEND));
+            return Array.from({ length: 17 }, (_, k) => { const t = k / 16, u = 1 - t;
+                return L.point(u * u * p.x + 2 * u * t * c.x + t * t * q.x, u * u * p.y + 2 * u * t * c.y + t * t * q.y); });
+        };
+        const ring = c => Array.from({ length: 25 }, (_, k) => { const t = k / 24 * 2 * Math.PI;
+            return c.add([Math.cos(t) * LOOP_R, Math.sin(t) * LOOP_R - LOOP_R]); });
+
+        const pts = entries.map(e => map.latLngToLayerPoint(e.ll));
+        const same = isDark() ? SAME_DARK : SAME_LIGHT;
+        entries.forEach((b, i) => {
+            const a = entries[i - 1];
+            if (!a || a.zone !== b.zone) return startRing(b);   // first of a zone: new chain, no line across zones
+            const color = a.num && a.num === b.num ? GROUP_COLOR : b.frame === a.frame ? same : NEXT_COLOR;
+            line(a.key === b.key ? ring(pts[i]) : arc(pts[i - 1], pts[i]), color);
+        });
+        for (const [color, ls] of parts) L.polyline(ls, { ...opts, color, weight: WEIGHT, opacity: .9 }).addTo(group);
+    }
+
+    const redraw = () => { if (on && akMap) draw(); };
+    function setOn(v){
+        on = v;
+        if (!on) { group?.clearLayers(); akMap?.off('zoomend', redraw); return false; }
+        if (frameUnknown()) {   // database frames look wrong and no block chosen: ask instead of drawing nonsense
+            on = false; W.akImageFloater?.show(); W.akFrameNudge?.();
+            toast('Frame order: frame unknown. Click the frame label in the Images window to choose the frame block', RED);
+            return false;
+        }
+        const { list, noFrame } = build();
+        if (!list.length) { on = false; toast('Frame order: no anomalies with a frame found', RED); return false; }
+        entries = list;
+        draw();
+        akMap.on('zoomend', redraw);
+        toast(`Frame order: ${entries.length} anomalies` + (noFrame ? `, ${noFrame} with no frame (skipped)` : ''));
+        return true;
+    }
+    FRAME.onChange(() => { if (on) setOn(true); });   // new frame rule: re-order
+    let wasDark = isDark();
+    new MutationObserver(() => { if (isDark() !== wasDark) { wasDark = isDark(); redraw(); } })   // grey flips with the theme
+        .observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+    // toggle() returns a promise of the new state (the panel's O button uses it)
+    W.akFrameOrder = { toggle: async () => { await getMap(); return setOn(!on); }, isOn: () => on, entries: () => entries };
+}
+frameOrder();
