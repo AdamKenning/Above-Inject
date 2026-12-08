@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Above.D.Inject
 // @namespace    https://github.com/AdamKenning
-// @version      2.1.0
+// @version      2.2.0
 // @description  Feature addition / QOL changes
 // @author       Adam K
 
@@ -18,18 +18,20 @@
 
 const DEV_MODE = false;
 
+function base(){
 let pending_update = false;
 let latest_version = GM_info.script.version;
 let github_version = null;
 
 class Module {
     static BASE_PATH = 'https://raw.githubusercontent.com/AdamKenning/Above-Inject/main/main/'
-    static CACHE_TIMEOUT = 15 * 60 * 1000; // 15 mins
+    static CACHE_TIMEOUT = 3 * 60 * 1000; // 3 mins
 
-    constructor(name, posLeft, posDown) {
+    constructor(name, posLeft, posDown, stateLive) {
         this.name = name;
         this.posLeft = posLeft;
         this.posDown = posDown;
+        this.stateLive = stateLive;
     }
 
     // Admin Enable
@@ -61,7 +63,7 @@ class Module {
     async load() {
         try{
             const [css, js] = await Promise.all([this.fetchStyleCss(),this.fetchScriptJs()]);
-            if(!css || !js) throw new Error(`${this.name} resources missing`);
+            if (css === null || js === null) throw new Error(`${this.name} resources missing`);
 
             const style = document.createElement('style');
             style.textContent = css;
@@ -94,19 +96,24 @@ class Module {
 }
 
 const modules = [
-    new Module("analystSurvey", '15%', '2px'),
-    new Module("analystAutoMapV2", '20%', '10px'),
+    new Module("dev", '24%', '10px', false),
+    new Module("analystSurvey", '15%', '2px', true),
+    new Module("analystAutoMapV2", '24%', '10px', true),
+    new Module("timekeeper", '20%', '10px', false),
 ];
 
-// Debug Force Overide
-modules.find(m => m.name === "analystSurvey").stateLive = true;
-modules.find(m => m.name === "analystAutoMapV2").stateLive = true;
-
 // Main Stuff
-const curentModule = modules.find(m => location.href.includes(m.name));
 
-if(!curentModule || (!curentModule.stateLive && !DEV_MODE)) return;
-if(curentModule.stateEnabled) curentModule.load();
+// Dev module ONLY activates when both DEV_MODE and dev.stateEnabled are true
+const devModule = modules.find(m => m.name === "dev");
+let curentModule;
+
+if (DEV_MODE && devModule.stateEnabled) curentModule = devModule;
+else curentModule = modules.find(m => m.name !== "dev" && location.href.includes(m.name));
+
+if (!curentModule || (!curentModule.stateLive && !DEV_MODE)) return;
+if (curentModule.stateEnabled) curentModule.load();
+
 
 async function checkForUpdates() {
     try {
@@ -123,35 +130,35 @@ async function addMenu() {
     const menu = document.createElement('div');
     menu.id = 'ak-menu';
     menu.style.cssText = `
-        background: #ffffff;
-        border: 2px solid #ffffff;
-        border-radius: 4px;
-        width: 140px;
+    background: #ffffff;
+    border: 2px solid #ffffff;
+    border-radius: 4px;
+    width: 140px;
 
-        position: fixed;
-        top: ${curentModule.posDown};
-        left: ${curentModule.posLeft};
-        z-index: 999999;
-        overflow: hidden;
+    position: fixed;
+    top: ${curentModule.posDown};
+    left: ${curentModule.posLeft};
+    z-index: 999999;
+    overflow: hidden;
 
-        transition: width 0.2s ease;
-    `;
+    transition: width 0.2s ease;
+`;
 
     document.body.appendChild(menu);
 
 
     const header = document.createElement('div');
     header.style.cssText = `
-        display: grid;
-        grid-template-columns: 40px 150px;
-        align-items: center;
+    display: grid;
+    grid-template-columns: 40px 150px;
+    align-items: center;
 
-        border-radius: 4px;
-        padding: 3px 3px;
-        background: #dddddd;
+    border-radius: 4px;
+    padding: 3px 3px;
+    background: #dddddd;
 
-        transition: grid-template-columns 0.2s ease;
-    `;
+    transition: grid-template-columns 0.2s ease;
+`;
 
     const head_button = document.createElement('button');
     const head_name = document.createElement('span');
@@ -159,10 +166,10 @@ async function addMenu() {
 
 
     head_name.style.cssText = `
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    `;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+`;
 
     head_version.style.textAlign = 'left';
 
@@ -171,45 +178,45 @@ async function addMenu() {
             head_name.textContent = 'Upgrade Available';
             head_name.title = `${latest_version} -> ${github_version} Click to Upgrade`;
             head_name.style.cssText = `
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                cursor: pointer;
-                color: #0066cc;
-                font-weight: bold;
-                text-decoration: underline;
-            `;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            cursor: pointer;
+            color: #0066cc;
+            font-weight: bold;
+            text-decoration: underline;
+        `;
             head_name.onclick = () => {window.open('https://raw.githubusercontent.com/AdamKenning/Above-Inject/main/main/root.user.js','_blank');};
         }else{
             head_name.textContent = 'Above.D.Inject';
             head_name.style.cssText = `
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            `;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        `;
             head_name.onclick = null;
         }
     }
     updateHeader();
     head_version.textContent = `v${GM_info.script.version}`;
     head_version.style.cssText = `
-        display: none;
-        text-align:right;
-    `
+    display: none;
+    text-align:right;
+`
 
 
     head_button.textContent = 'INFO';
     head_button.title = 'Open Project Repo';
 
     head_button.style.cssText = `
-        display: block;
-        width: 35px;
-        padding: 0;
-        border: none;
-        border-radius: 4px;
-        background: #368EE0;
-        color: #000000;
-    `;
+    display: block;
+    width: 35px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: #368EE0;
+    color: #000000;
+`;
 
     head_button.onclick = () => {window.open('https://github.com/AdamKenning/Above-Inject','_blank');};
 
@@ -221,16 +228,16 @@ async function addMenu() {
     const details = document.createElement('div');
 
     details.style.cssText = `
-        max-height: 0;
-        opacity: 0;
-        overflow: hidden;
-        margin-top: 0;
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    margin-top: 0;
 
-        transition:
-            max-height 0.3s ease,
-            opacity 0.3s ease,
-            margin-top 0.3s ease;
-    `;
+    transition:
+        max-height 0.3s ease,
+        opacity 0.3s ease,
+        margin-top 0.3s ease;
+`;
 
     menu.appendChild(details);
 
@@ -267,16 +274,16 @@ async function addMenu() {
 
         const row = document.createElement('div');
         row.style.cssText = `
-            display:grid;
-            grid-template-columns: 40px 150px 50px;
-            align-items:center;
+        display:grid;
+        grid-template-columns: 40px 150px 50px;
+        align-items:center;
 
-            border-radius:4px;
-            padding:3px 3px;
-            margin-top:2px;
+        border-radius:4px;
+        padding:3px 3px;
+        margin-top:2px;
 
-            background:#dddddd;
-        `;
+        background:#dddddd;
+    `;
 
         const button = document.createElement('button');
         const name = document.createElement('span');
@@ -292,21 +299,21 @@ async function addMenu() {
         button.classList.add('ak-respect_color');
 
         name.style.cssText = `
-            white-space:nowrap;
-            overflow:hidden;
-            text-overflow:ellipsis;
-        `;
+        white-space:nowrap;
+        overflow:hidden;
+        text-overflow:ellipsis;
+    `;
 
         version.style.textAlign = 'right';
 
         button.style.cssText = `
-            width:35px;
-            padding:0;
-            border: none;
-            border-radius:4px;
-            background:${module.stateEnabled ? "#dd2222":"#22dd22"};
-            color:${module.stateEnabled ? "#ffffff":"#000000"};
-        `;
+        width:35px;
+        padding:0;
+        border: none;
+        border-radius:4px;
+        background:${module.stateEnabled ? "#dd2222":"#22dd22"};
+        color:${module.stateEnabled ? "#ffffff":"#000000"};
+    `;
 
         button.addEventListener('click', () => {
             module.stateEnabled = !module.stateEnabled;
@@ -327,3 +334,7 @@ async function init() {
 }
 
 init();
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+}
+base();
