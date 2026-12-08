@@ -1,4 +1,4 @@
-const VERSION = "4.1.2";
+//const VERSION = "4.1.3";
 
 function extra2(){
 // =====================================================================
@@ -313,7 +313,14 @@ function meId(){
 // thermal-image boxes (FlyBy MeasureConfig shapes: [id, flag, kind, x1,y1, x2,y2, x3,y3, x4,y4]):
 //   kind 3 = normal box (module sized), kind 0 = reference box (about half size, on a healthy module next to it),
 //   kind 2 = measure box (smallest, inside the normal box; only there once used)
+// cached per record (keyed on its properties text, so an edited anomaly is read again)
+const boxCache = new WeakMap();
 function thermalBoxes(d){
+    const raw = d?.properties, c = d && boxCache.get(d);
+    if (c && c.raw === raw) return c.v;
+    const v = thermalBoxesRaw(d); if (d) boxCache.set(d, { raw, v }); return v;
+}
+function thermalBoxesRaw(d){
     const fb = defectProps(d)?.flyby; if (!fb) return { regular: [], ref: null };
     const parse = x => { if (typeof x !== 'string') return x; try { return JSON.parse(x); } catch (_) { return null; } };
     const lc = parse(fb.LayoutConfig) || {};
@@ -740,8 +747,11 @@ body.anomaly-darkmode .ak-panel .ak-actions .btn-default:hover:not(:disabled), b
 .ak-edge::before { content: ""; position: absolute; inset: 2px; background: var(--ebg); clip-path: inherit; }
 .ak-edge > span { position: relative; }
 .ak-edge { transition: opacity .15s; } .ak-edge.ak-near, .ak-edges.ak-zoomed .ak-edge { opacity: 0; }   /* see under them: mouse near (NEAR_PX) or Shift zoom */
-/* black outline + text; fill: green = centred (40-60 %), yellow = a bit out (25-75 %), red = far out */
-body .ak-edge.ak-ok { --ebg: #2ecc40; } body .ak-edge.ak-warn { --ebg: #FFD000; } body .ak-edge.ak-err { --ebg: #FF2020; }
+/* fill: green = centred (40-60 %), yellow = a bit out (25-75 %), red = far out */
+/* same shades as the panel's Save / Reset / Delete buttons; light: white outline + text, dark: black (and dimmed like those buttons) */
+body .ak-edge.ak-ok { --ebg: #5cb85c; } body .ak-edge.ak-warn { --ebg: #f0ad4e; } body .ak-edge.ak-err { --ebg: #d9534f; }
+.ak-edge { --ec: #fff; }
+body.anomaly-darkmode .ak-edge { --ec: #000; filter: brightness(.85) saturate(.9); }
 .ak-edge-l, .ak-edge-r { width: 44px; height: 32px; } .ak-edge-t, .ak-edge-b { width: 32px; height: 44px; }
 /* small images: half size, no text (just the coloured arrows) */
 .ak-edges.ak-small .ak-edge { zoom: .5; } .ak-edges.ak-small .ak-edge > span { display: none; }
@@ -2760,8 +2770,9 @@ function qaWindow(){
     let okSet = new Set(); try { okSet = new Set(JSON.parse(localStorage.getItem(OK_KEY)) || []); } catch (_) {}
     const okKey = (num, rid, c) => `${num}|${rid}|${c.full ?? c.text}`;
     let flags = new Map(), flagsAt = 0;
+    let rowsSig = '';
     function colFlags(){
-        if (Date.now() - flagsAt < 500) return flags;
+        if (flagsAt && Date.now() - flagsAt < 500) return flags;
         const zoneSel = document.getElementById('selectedZone')?.value;
         const zone = zoneSel && zoneSel !== '-1' ? (document.getElementById('zoneId')?.textContent || '').trim() : '';
         const filt = !!W.akFilter?.active();
@@ -2774,8 +2785,16 @@ function qaWindow(){
             if ((+e.defect.defectNumSubRef || 0) < (+x.d.defectNumSubRef || 0)) x.d = e.defect;   // group: its first module
             f.set(e.num, x);
         }
+        // rows are only worked out again when something they show changed (data, zone, filters, settings) or a refresh was
+        // asked for (flagsAt = 0): on All Zones that's thousands of anomalies, too much to redo every second
+        const forced = flagsAt === 0;
         flags = f; flagsAt = Date.now();
-        try { fillRows(f, all); } catch (e) { console.warn('[ak] List Check: rows failed', e); }   // the list still draws with what it has
+        let sig = [all.length, zone, filt, shortMode, thinFilm, sdOn, okSet.size, flagMode].join('|');
+        for (const [k, v] of f) { const d = v.d; sig += `,${k}${v.other ? 'z' : ''}${v.out ? 'f' : ''}:${d.defectTypeId}/${d.rootCauseId}/${d.peakTemp}/${d.refTemp}/${d.ec}/${d.modifiedDate}/${d.modifiedBy}`; }
+        if (forced || sig !== rowsSig) {
+            rowsSig = sig;
+            try { fillRows(f, all); } catch (e) { console.warn('[ak] List Check: rows failed', e); }   // the list still draws with what it has
+        }
         return f;
     }
 
@@ -3526,7 +3545,7 @@ function qaWindow(){
         setInterval(() => {
             if (hidden) return;
             const changed = loadCols();
-            const sig = [...colFlags().entries()].map(([k, v]) => k + (v.other ? 'z' : '') + (v.out ? 'f' : '') + ':' + v.d.defectTypeId + '/' + v.d.rootCauseId + '/' + v.d.peakTemp + '/' + v.d.refTemp + '/' + v.d.ec + '/' + v.d.modifiedDate + '/' + v.d.modifiedBy).join(',');   // incl. edits to shown values
+            colFlags(); const sig = rowsSig;   // what the rows show (data, zone, filters, settings): built once in colFlags
             if (changed || sig !== flagSig) { flagSig = sig; render(); }
         }, 1000);
         // focus follows the panel: a new anomaly in focus (click, Q / E, save) -> refresh columns (a just-saved anomaly
