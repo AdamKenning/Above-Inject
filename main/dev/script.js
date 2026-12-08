@@ -1,4 +1,6 @@
 const VERSION = "4.0.0";
+
+function extra2(){
 // =====================================================================
 // Core: shared by every module below
 // =====================================================================
@@ -425,11 +427,617 @@ const ICON = {
 // =====================================================================
 function css(){
     const style = document.createElement('style');
-    style.textContent = AK_CSS + `
-/* block move cursors: built from the icons at run time, so they stay here */
+    style.textContent = `
+/* ================= dark mode: map + page ================= */
+
+body.anomaly-darkmode #ak-menu, body.anomaly-darkmode .map { filter: invert(1); }
+body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-sgTable-pane > canvas,
+body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-sgTableline-pane > canvas { filter: brightness(8); }
+body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-sgRegister-pane > canvas { filter: invert(1) opacity(0.7); }
+body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-tile-pane > div:nth-child(1) { filter: invert(1); }
+body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-overlay-pane { filter: invert(1) opacity(0.2) saturate(3); }
+
+/* un-invert modules, clearer module colours */
+body.anomaly-darkmode path[fill-rule="evenodd"] { filter: invert(1); }
+body.anomaly-darkmode path[fill-opacity="0.2"] { fill-opacity: 0.4; }
+body.anomaly-darkmode path[fill-opacity="0.4"] { fill-opacity: 0.6; }
+body.anomaly-darkmode path[fill-opacity="0.8"] { fill-opacity: 1; }
+body.anomaly-darkmode path[stroke="#ffeb3b"] { fill-opacity: 0.8; }   /* selected (yellow outline) */
+body.anomaly-darkmode path[fill="#ffeb3b"] { fill-opacity: 0.4; }
+body.anomaly-darkmode path[fill="#1F2937"] { filter: invert(1) brightness(1.5); } /* missing modules */
+body.anomaly-darkmode .ak-block-mark { filter: invert(1); }           /* block move markers */
+/* defect colouring (type / root cause / age) is more opaque in light mode, where it blended into the tables */
+body:not(.anomaly-darkmode) .leaflet-sgDefect-pane path { fill-opacity: .8; }
+body.ak-age .leaflet-sgDefect-pane path { fill-opacity: .95; }
+/* age mode: newest module per zone blinks for a few seconds */
+@keyframes ak-blink { 0%, 100% { fill-opacity: .95; stroke-width: 2px; } 50% { fill-opacity: .1; stroke-width: 5px; } }
+body.ak-age .leaflet-sgDefect-pane path.ak-newest { animation: ak-blink .6s ease-in-out 6; }
+.leaflet-sgDefect-pane path.ak-dim { opacity: .15; }                    /* defect filter: not selected */
+/* filter list hover preview: everything dark except the hovered entry's matches (shown even if filtered out) */
+body.ak-preview .leaflet-sgDefect-pane path { opacity: .12; }
+body.ak-preview .leaflet-sgDefect-pane path.ak-pshow { opacity: 1 !important; fill-opacity: .95 !important; }
+/* filter dropdown rows: [swatch] name ........ count, row tinted with the colour (fills the whole option) */
+.ak-opt { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin: -6px; padding: 6px; border-radius: 2px; }
+.ak-opt > span:nth-child(2) { flex: 1; padding-right: 8px; }
+.ak-opt > span:last-child { opacity: .65; font-variant-numeric: tabular-nums; }
+.ak-sw { width: 10px; height: 10px; border-radius: 2px; flex: none; transition: transform .1s ease; }
+/* the open filter lists can be wider than their 200px boxes (counts + colour keys) */
+.select2-dropdown:has(#select2-defectTypeFilter-results, #select2-akRootCauseFilter-results) { width: max-content !important; min-width: 300px; max-width: 90vw; }
+/* "several anomalies on this module" red outline: the page draws it 2px at every zoom, which hides the module colour
+   when zoomed out. Width follows the zoom instead (set on the map container below) */
+.leaflet-sgDefect-pane path[stroke="#ff0000"] { stroke-width: var(--ak-multi-w, 2px); }
+/* zone picker: same box as the filter dropdowns (native select, or its select2 box) */
+select#selectedZone { -webkit-appearance: none; appearance: none; height: 28px; min-width: 140px; padding: 0 26px 0 8px; font: inherit; font-size: 14px;
+    color: #444; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 9px center;
+    border: 1px solid #aaa; border-radius: 4px; cursor: pointer; outline: none; }
+select#selectedZone:hover, select#selectedZone:focus { border-color: #5897fb; }
+select#selectedZone option { background: #fff; color: #444; }
+#selectedZone + .select2-container .select2-selection { height: 28px; border: 1px solid #aaa; border-radius: 4px; background: #fff; }
+#selectedZone + .select2-container .select2-selection__rendered { line-height: 26px; color: #444; }
+/* dark mode: the navbar is inverted, so the light box above already shows dark there */
+body.anomaly-darkmode select#selectedZone option { background: #1f1f1f; color: #e5e5e5; }
+/* Layers list: our extra pane switches sit under the page's layers, in its own row style */
+.ak-panes .layer-option { white-space: nowrap; }
+.layers-list .ak-lgrp { font-weight: bold; font-size: 12px; opacity: .7; margin: 6px 0 2px; }
+.layers-list > .ak-lgrp:first-child { margin-top: 0; }
+/* filter dropdowns in dark mode (select2 opens them outside the inverted navbar) */
+body.anomaly-darkmode .select2-dropdown { background: #1f1f1f; color: #e5e5e5; border-color: #444; }
+body.anomaly-darkmode .select2-results__option { color: #e5e5e5; }
+body.anomaly-darkmode .select2-results__group { color: #9ca3af; }
+body.anomaly-darkmode .select2-results__option--selected { background: #333 !important; }
+body.anomaly-darkmode .select2-results__option--highlighted { background: #2c4a63 !important; color: #fff !important; }
+body.anomaly-darkmode .select2-search__field { background: #2b2b2b; color: #e5e5e5; }
+/* hover on our colour-coded rows: no select2 shading or text colour change (light or dark); the swatch grows instead.
+   after the dark rules + body prefixes so these win */
+body .select2-results__option.select2-results__option--highlighted:has(.ak-opt),
+body.anomaly-darkmode .select2-results__option.select2-results__option--highlighted:has(.ak-opt) { background: transparent !important; color: inherit !important; }
+body.anomaly-darkmode .select2-results__option.select2-results__option--highlighted:has(.ak-opt) { color: #e5e5e5 !important; }
+body .select2-results__option--highlighted .ak-opt .ak-sw,
+body .select2-results__option[aria-selected="true"] .ak-opt .ak-sw, body .select2-results__option--selected .ak-opt .ak-sw { transform: scale(1.7); box-shadow: 0 0 0 1px rgba(0,0,0,.35); }   /* hovered + selected (what to unclick) */
+/* zone outlines: name sits centred on top of the outline; keeps its colours in dark mode */
+.ak-zone-label span { position: absolute; transform: translate(-50%, -100%); padding-bottom: 2px; white-space: nowrap;
+  font: 700 12px/1 Arial, sans-serif; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+body.anomaly-darkmode .leaflet-akZone-pane { filter: invert(1); }
+body.anomaly-darkmode .leaflet-akZone-pane path { filter: none !important; }   /* not the modules' un-invert rule (hit the filled current zone) */
+body.anomaly-darkmode .ak-zone-label span { text-shadow: 0 0 3px #000, 0 0 3px #000; }
+body.anomaly-darkmode .leaflet-akOrder-pane { filter: invert(1); }     /* frame order lines keep their colours */
+
+body.anomaly-darkmode #navigation,
+body.anomaly-darkmode #navigation > div > div.navbar-header > a > img,
+body.anomaly-darkmode #ak-menu > div:nth-child(2) > div:nth-child(1) > button,
+body.anomaly-darkmode #ak-menu > div:nth-child(2) > div:nth-child(2) > button,
+body.anomaly-darkmode #map-init .leaflet-control-legend > div > i { filter: invert(1); }
+
+body.anomaly-darkmode #map-init .leaflet-top.leaflet-left > div,
+body.anomaly-darkmode #map-init .leaflet-control-hierarchy.collapsed,
+body.anomaly-darkmode #map-init .leaflet-control-flyByToolbar,
+body.anomaly-darkmode #map-init .leaflet-control-analystLayer,
+body.anomaly-darkmode #map-init .leaflet-control-legend.collapsed,
+body.anomaly-darkmode #map-init .leaflet-control-layers-panel.collapsed,
+body.anomaly-darkmode #map-init .leaflet-control-module-counter { box-shadow: 0 2px 10px rgba(255,255,255,.9); }
+
+/* coloured page buttons */
+body.anomaly-darkmode #showBounds.btn-success,
+body.anomaly-darkmode #usePolygonBounds.btn-success,
+body.anomaly-darkmode #showRowCol.btn-success,
+body.anomaly-darkmode #findDefectNum > div.form-group > button,
+body.anomaly-darkmode #flyByConnect,
+body.anomaly-darkmode #flyByTrack,
+body.anomaly-darkmode #flyBySelect { filter: invert(1) brightness(1.2) saturate(0.8); color: black; font-weight: 600; }
+
+/* ================= anomaly panel + image floater: shared ================= */
+.leaflet-control-anomalyForm { display: none !important; } /* replaced by .ak-panel */
+.ak-hide { display: none !important; }
+
+.ak-panel, .ak-imgs, .ak-fpick, .ak-tools, .ak-qaw {
+  --bg: rgba(255,255,255,.6); --fg: #333; --field: rgba(255,255,255,.85); --line: #ccc;
+  --btn: #fff; --btn-line: #ccc; --btn-fg: #333; --btn-hover: #e6e6e6;
+  position: fixed; z-index: 1001; background: var(--bg); color: var(--fg);
+  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  border-radius: 4px; box-shadow: 0 2px 10px rgba(255,255,255,.9); font: 12px/1.35 Arial,sans-serif;
+}
+body.anomaly-darkmode .ak-panel, body.anomaly-darkmode .ak-imgs, body.anomaly-darkmode .ak-fpick, body.anomaly-darkmode .ak-tools, body.anomaly-darkmode .ak-qaw {
+  --bg: rgba(0,0,0,.6); --fg: #e5e5e5; --field: rgba(20,20,20,.85); --line: #444;
+  --btn: #1e1e1e; --btn-line: #444; --btn-fg: #ddd; --btn-hover: #2c2c2c;
+  box-shadow: 0 2px 10px rgba(0,0,0,.3);
+}
+
+/* title bars: the page's blue in light mode, its inverse (orange) in dark mode */
+.ak-head, .ak-ihead { padding: 4px 6px; background: #3498db; color: #fff; border-radius: 4px 4px 0 0;
+  cursor: grab; user-select: none; transition: background-color .1s ease; }
+.ak-head:hover, .ak-ihead:hover { background: #1f6fb2; }
+body.anomaly-darkmode .ak-head, body.anomaly-darkmode .ak-ihead { background: #cb6724; color: #000; }
+body.anomaly-darkmode .ak-head:hover, body.anomaly-darkmode .ak-ihead:hover { background: #e0904d; }
+.ak-head button, .ak-ihead button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--btn-line); border-radius: 3px;
+  background: var(--btn); color: var(--btn-fg); cursor: pointer; font-size: 13px; }
+.ak-head button:hover, .ak-ihead button:hover { background: var(--btn-hover); }
+/* toggle on: darker than the button in light mode, lighter in dark mode */
+/* colouring button: new icon pops in when the mode changes */
+@keyframes ak-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+.ak-spin { display: inline-block; animation: ak-spin .45s ease-in-out; }
+@keyframes ak-iconswap { from { transform: scale(.3) rotate(-90deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.ak-head .ak-iconswap { display: inline-block; animation: ak-iconswap .18s ease-out; }
+.ak-head button.ak-on, .ak-ihead button.ak-on { background: #bdbdbd; border-color: #8f8f8f; color: #111; }
+body.anomaly-darkmode .ak-head button.ak-on, body.anomaly-darkmode .ak-ihead button.ak-on { background: #5a5a5a; border-color: #8a8a8a; color: #fff; }
+body.anomaly-darkmode .ak-title, body.anomaly-darkmode .ak-ihead span { color: #000; font-weight: 600; }
+
+/* ================= anomaly panel ================= */
+.ak-panel { width: 230px; }
+.ak-panel.ak-h { width: min(var(--pw, 760px), calc(100vw - 20px)); }   /* --pw: dragged width */
+
+.ak-head { display: flex; gap: 4px; align-items: center; }
+.ak-title { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ak-pub { background: #16a34a; border-radius: 3px; padding: 1px 5px; font-size: 11px; font-weight: 600; }
+body.anomaly-darkmode .ak-pub { color: #000; filter: brightness(.9); }
+/* header button groups: GT (core) always on the title line, right-aligned; GB (features) */
+.ak-gt, .ak-gb { display: flex; gap: 4px; align-items: center; }
+/* horizontal: title, Pub, GB, GT all on one line */
+/* vertical: title + Pub + GT on the first row, GB spread evenly on its own row underneath */
+.ak-panel:not(.ak-h) .ak-head { flex-wrap: wrap; row-gap: 4px; }
+.ak-panel:not(.ak-h) .ak-title { flex: 1 1 0; }
+.ak-panel:not(.ak-h) .ak-gb { order: 1; flex: 1 1 100%; }
+.ak-panel:not(.ak-h) .ak-gb button { flex: 1 1 0; }
+
+/* vertical: one column. horizontal: 3 sections x 3 rows of 24px + actions row */
+.ak-body { display: grid; gap: 6px; padding: 6px 8px 8px; grid-template-areas: "status" "temps" "defect" "qa" "actions"; }
+.ak-h .ak-body { grid-template-columns: var(--s1, 180px) var(--s2, 200px) minmax(0, 1fr); grid-template-areas: "status defect qa" "temps defect qa" "actions actions actions"; row-gap: 4px; }
+/* section 3 (QA status / note) folded away: by dragging the panel narrower (wide layout) or shorter (narrow layout) */
+.ak-panel.ak-noqa .ak-qa { display: none !important; }
+.ak-h.ak-noqa .ak-body { grid-template-columns: var(--s1, 180px) var(--s2, 200px); grid-template-areas: "status defect" "temps defect" "actions actions"; }
+.ak-h.ak-iconbtns .ak-blabel { display: none; }   /* wide layout, panel too narrow for button words (or section 3 folded): icons only */
+/* drag handle (orange bar like the QA window): right edge in the wide layout, bottom edge in the narrow one */
+.ak-presize { position: absolute; border-radius: 3px; background: #e67e22; opacity: .85; z-index: 2; }
+.ak-presize:hover { opacity: 1; }
+/* drag feedback: dashed ghost of section 3 growing out of the edge before it snaps open */
+.ak-pghost { position: absolute; display: none; box-sizing: border-box; pointer-events: none; border: 2px dashed #e67e22; border-radius: 4px;
+  background: rgba(230,126,34,.08); display: none; align-items: center; justify-content: center; overflow: hidden; }
+.ak-pghost span { font: 700 11px Arial,sans-serif; color: #e67e22; }
+.ak-panel .ak-qa { transition: opacity .1s ease; }
+.ak-panel.ak-psizeanim { transition: width .3s cubic-bezier(.2,.8,.2,1); }
+.ak-panel.ak-psizeanim textarea { transition: height .3s cubic-bezier(.2,.8,.2,1); }
+body.anomaly-darkmode .ak-presize { background: #e0904d; }
+.ak-panel.ak-h .ak-presize { right: 1px; top: 50%; width: 5px; height: 36px; transform: translateY(-50%); cursor: ew-resize; }
+.ak-panel:not(.ak-h) .ak-presize { bottom: 1px; left: 50%; height: 5px; width: 36px; transform: translateX(-50%); cursor: ns-resize; }
+
+.ak-status { grid-area: status; display: flex; justify-content: space-between; gap: 6px; height: 18px; align-items: center; min-width: 0; }   /* spread out; shrinks to the 6px gap when tight */
+.ak-status span { flex: 0 1 auto; min-width: 0; }
+.ak-h .ak-status { height: 24px; }
+.ak-status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ak-status span:nth-child(1) { font-weight: 700; }
+.ak-status span:nth-child(2) { text-align: center; }
+.ak-status span:nth-child(3) { text-align: right; }
+
+.ak-temps { grid-area: temps; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.ak-temps label { display: grid; grid-template-columns: 16px 1fr; align-items: center; gap: 3px; margin: 0; font-weight: 600; }
+.ak-grad { height: 24px; line-height: 22px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--field); }
+.ak-grad.warn { color: #d97706; font-weight: 700; }
+.ak-grad.bad { color: #dc2626; font-weight: 700; }
+
+.ak-defect, .ak-qa { display: flex; flex-direction: column; gap: 4px; }
+.ak-defect { grid-area: defect; }
+.ak-qa { grid-area: qa; }
+.ak-zoneapply { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 0; height: 24px; font-weight: normal; font-style: italic; }
+.ak-zoneapply input { margin: 0; }
+.ak-off { opacity: .5; }
+
+/* number boxes: no up / down arrows (values are typed or pasted) */.ak-panel input[type=number] { -moz-appearance: textfield; appearance: textfield; }.ak-panel input[type=number]::-webkit-inner-spin-button, .ak-panel input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ak-panel input[type=number], .ak-panel select, .ak-panel textarea {
+  width: 100%; box-sizing: border-box; height: 24px; padding: 1px 4px; font-size: 12px;
+  border: 1px solid var(--line); border-radius: 3px; background: var(--field); color: var(--fg); }
+/* lists: 1 line tall, multi-selects expand on hover over everything, toward the screen centre */
+.ak-panel { overflow: visible; }
+.ak-sel { position: relative; height: 24px; flex: none; }
+.ak-sel select { position: absolute; left: 0; right: 0; top: 0; }
+.ak-sel select[multiple] { height: 24px; overflow: hidden; z-index: 5; }
+/* defect type / root cause: colour square (box height) left of the box, box tinted with the same colour */
+.ak-sel.ak-col::before { content: ''; position: absolute; left: 0; top: 0; width: 24px; height: 24px; box-sizing: border-box;
+  border-radius: 3px; background: var(--c); border: 1px solid rgba(0,0,0,.25); }
+.ak-sel.ak-col select { left: 28px; width: calc(100% - 28px) !important; }   /* the panel gives selects width 100% */
+.ak-sel.ak-col:not(.ak-open):not(.ak-colnone) select { background: color-mix(in srgb, var(--c) 22%, var(--field)); }   /* expanded list stays plain */
+.ak-sel.ak-colnone::before { border-color: var(--line); }   /* empty: outline only, no fill */
+/* number typed: a shade fills the square bottom-up over the cooldown (another digit still adds to the number until it is full),
+   then vanishes */
+.ak-sel.ak-col::after { content: ""; position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 3px; pointer-events: none;
+  background: rgba(0,0,0,.45); transform: scaleY(0); transform-origin: bottom; }
+body.anomaly-darkmode .ak-sel.ak-col::after { background: rgba(255,255,255,.5); }
+@keyframes ak-cool { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.ak-sel.ak-numwait::after { animation: ak-cool var(--numms, 800ms) linear forwards; }
+/* our reference list for type / root cause (the native one swallows keys) */
+.ak-dd { position: absolute; left: 28px; right: 0; top: calc(100% + 2px); z-index: 30; max-height: 50vh; overflow-y: auto;
+  background: var(--field); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); font-size: 12px; }
+.ak-dd.ak-up { top: auto; bottom: calc(100% + 2px); }
+.ak-dd > div { padding: 2px 6px; cursor: pointer; white-space: nowrap; }
+.ak-dd > div:hover { background: var(--btn-hover); }
+.ak-dd > div.ak-cur { background: rgba(52,152,219,.35); font-weight: 600; }
+body.anomaly-darkmode .ak-dd > div.ak-cur { background: rgba(224,144,77,.4); }
+.ak-sel.ak-open select[multiple] { height: auto; overflow-y: auto; z-index: 20; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.ak-sel.ak-up select[multiple] { top: auto; bottom: 0; }
+body.anomaly-darkmode .ak-panel select option { background: #1e1e1e; color: #e5e5e5; }
+/* QA note grows to ~3 lines then scrolls; horizontal: fills exactly the two rows under QA status */
+.ak-panel textarea { resize: none; overflow-y: auto; line-height: 16px; padding: 2px 4px; min-height: 22px; max-height: 54px; }
+.ak-panel.ak-h textarea { height: 52px !important; min-height: 52px; max-height: 52px; }
+.ak-panel :disabled { opacity: .55; }
+
+/* actions, vertical: 2 columns */
+.ak-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.ak-actions .btn { padding: 3px 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* defect counter: always there (fixed layout), click = Next (Tab); greyed when the module has one defect */
+.ak-counter { font-weight: 600; }
+/* Prev / Next: hollow triangles, a bit bigger than the icons so they read as left / right at a glance */
+.ak-glyph { display: inline-block; width: 1.28571429em; text-align: center; font-size: 15px; line-height: 1; transform: scaleX(1.25); vertical-align: -1px; }
+/* actions, horizontal: 10 units, every button x1 */
+.ak-panel.ak-h .ak-actions { grid-template-columns: repeat(10,1fr); }
+.ak-panel.ak-h .ak-actions .btn { grid-column: span 1; }
+
+/* plain buttons (Prev / Next / New / counter) follow the theme */
+.ak-panel .btn-default { background: var(--btn) !important; border-color: var(--btn-line) !important; color: var(--btn-fg) !important; }
+.ak-panel .btn-default:hover:not(:disabled) { background: var(--btn-hover) !important; }
+/* coloured buttons, dark mode: black bold text, slightly darker */
+body.anomaly-darkmode .ak-panel :is(.btn-success,.btn-warning,.btn-primary,.btn-info,.btn-danger) {
+  filter: brightness(.85) saturate(.9); color: #000 !important; font-weight: 600 !important; }
+/* hover + keybind press flash (.ak-press, shown even if the button is disabled so the key press is acknowledged) */
+.ak-panel .ak-actions .btn:hover:not(:disabled), .ak-panel .ak-actions .btn.ak-press {
+  filter: brightness(.85); box-shadow: inset 0 0 0 2px rgba(255,255,255,.75); opacity: 1; }
+.ak-panel .ak-actions .btn { transition: filter .12s ease, box-shadow .12s ease, background-color .12s ease; }
+.ak-panel .ak-actions .btn-default:hover:not(:disabled), .ak-panel .ak-actions .btn-default.ak-press { background: #d0d0d0 !important; }
+body.anomaly-darkmode .ak-panel .ak-actions .btn:hover:not(:disabled), body.anomaly-darkmode .ak-panel .ak-actions .btn.ak-press {
+  filter: brightness(1.25); box-shadow: inset 0 0 0 2px rgba(0,0,0,.6); }
+body.anomaly-darkmode .ak-panel .ak-actions .btn-default:hover:not(:disabled), body.anomaly-darkmode .ak-panel .ak-actions .btn-default.ak-press { background: #4a4a4a !important; }
+
+/* ================= image floater ================= */
+.ak-imgs { --w: 320px; --h: 240px; overflow: hidden; }
+.ak-ihead { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+/* image window title bar: frame label left, buttons right (like the other windows) */
+.ak-imgs > .ak-ihead { display: flex; justify-content: space-between; }
+.ak-ihead span { font-size: 14px; white-space: nowrap; }
+.ak-ihead button { justify-self: end; }
+.ak-iframe { font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ak-iframe:hover { text-decoration-style: solid; }
+/* frame unknown: label shakes every few seconds (and once on demand) until a frame source is chosen */
+@keyframes ak-fshake { 0%,100% { transform: none; } 15%,45%,75% { transform: translateX(-3px) rotate(-3deg); } 30%,60%,90% { transform: translateX(3px) rotate(3deg); } }
+@keyframes ak-fshake-every { 0%,8%,100% { transform: none; } 1%,3%,5% { transform: translateX(-3px) rotate(-3deg); } 2%,4%,6% { transform: translateX(3px) rotate(3deg); } }
+.ak-iframe.ak-fneed { display: inline-block; font-weight: 700; animation: ak-fshake-every 6s ease-in-out infinite; }
+.ak-iframe.ak-fshake { display: inline-block; animation: ak-fshake .5s ease-in-out; }
+
+/* frame picker */
+.ak-fpick { z-index: 1002; padding: 8px; max-width: min(520px, calc(100vw - 16px)); }
+.ak-fpick-h { font-weight: 600; margin-bottom: 6px; }
+.ak-fpick-file { font-family: Consolas, monospace; font-size: 11px; opacity: .8; margin-bottom: 6px; word-break: break-all; user-select: text; }
+.ak-fpick-b { display: flex; flex-wrap: wrap; gap: 4px; }
+.ak-fblk { padding: 2px 6px; border: 1px solid var(--btn-line); border-radius: 3px; background: var(--btn); color: var(--btn-fg);
+  cursor: pointer; font-variant-numeric: tabular-nums; }
+.ak-fblk:hover { background: var(--btn-hover); }
+.ak-fblk.ak-fdim { opacity: .4; cursor: default; pointer-events: none; }
+.ak-fblk.ak-fsel { background: #7b7b7b; border-color: #5b5b5b; color: #fff; font-weight: 700; }
+.ak-fpick-f { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11px; opacity: .85; }
+.ak-fpick-note { flex: 1; }
+.ak-fpick-f button { border: 1px solid var(--btn-line); border-radius: 3px; background: var(--btn); color: var(--btn-fg); cursor: pointer; padding: 1px 6px; }
+.ak-fpick-f button:disabled { opacity: .4; cursor: default; }
+.ak-ibody { display: grid; gap: 6px; padding: 6px 8px 14px; grid-template-columns: var(--w); }
+.ak-imgs.ak-h .ak-ibody { grid-template-columns: repeat(var(--n), var(--w)); }
+.ak-ibody img { display: block; width: var(--w); height: var(--h); object-fit: contain; box-sizing: border-box;
+  background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
+.ak-ibody img.ak-none { opacity: .3; }
+.ak-izoom { overflow: hidden; border-radius: 3px; position: relative; }
+/* A mode edge arrows: left + down in the bottom-left corner, up + right in the top-right, distance written inside */
+.ak-edges { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+/* "house" shape: a 32px square with a 12px point towards its edge; black outer shape (2px outline), coloured inner,
+   black text centred on the square */
+.ak-edge { --ec: #000; --ebg: #3498db; position: absolute; width: 44px; height: 32px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  pointer-events: auto; background: var(--ec); color: var(--ec); font: 700 11px Arial, sans-serif; }
+.ak-edge::before { content: ""; position: absolute; inset: 2px; background: var(--ebg); clip-path: inherit; }
+.ak-edge > span { position: relative; }
+body.anomaly-darkmode .ak-edge { --ebg: #cb6724; }   /* black outline + text; fill blue (light) / orange (dark), red when a pair is well off-centre */
+body .ak-edge.ak-err { --ebg: #FF2020; }
+.ak-edge-l, .ak-edge-r { width: 44px; height: 32px; } .ak-edge-t, .ak-edge-b { width: 32px; height: 44px; }
+/* pairs swapped: each square sits flush on the edge beside its corner, points nearly meeting in the corner */
+.ak-edge-l { left: 26px; bottom: 4px; padding-left: 12px; clip-path: polygon(0 50%, 12px 0, 100% 0, 100% 100%, 12px 100%); }
+.ak-edge-r { right: 26px; top: 4px; padding-right: 12px; clip-path: polygon(100% 50%, calc(100% - 12px) 0, 0 0, 0 100%, calc(100% - 12px) 100%); }
+.ak-edge-b { left: 4px; bottom: 26px; padding-bottom: 12px; clip-path: polygon(50% 100%, 0 calc(100% - 12px), 0 0, 100% 0, 100% calc(100% - 12px)); }
+.ak-edge-t { right: 4px; top: 26px; padding-top: 12px; clip-path: polygon(50% 0, 100% 12px, 100% 100%, 0 100%, 0 12px); }
+/* inner (fill) shape: same house, 2px in */
+.ak-edge-l::before { clip-path: polygon(0 50%, 11px 0, 100% 0, 100% 100%, 11px 100%); }
+.ak-edge-r::before { clip-path: polygon(100% 50%, calc(100% - 11px) 0, 0 0, 0 100%, calc(100% - 11px) 100%); }
+.ak-edge-b::before { clip-path: polygon(50% 100%, 0 calc(100% - 11px), 0 0, 100% 0, 100% calc(100% - 11px)); }
+.ak-edge-t::before { clip-path: polygon(50% 0, 100% 11px, 100% 100%, 0 100%, 0 11px); }
+.ak-measwrap { position: absolute; inset: 0; pointer-events: none; transition: transform .4s ease; z-index: 1; }
+.ak-measbox { position: absolute; box-sizing: border-box; border: 1px solid #0b2a80; opacity: .5; pointer-events: auto; transition: opacity .15s; }   /* measure box: hover hides it */
+.ak-measbox:hover, .ak-measwrap.ak-zoomed .ak-measbox { opacity: 0; }
+.ak-ifit { position: relative; transform-origin: 0 0; }   /* fit-to-boxes (A) layer: instant, Shift zoom works inside it */
+.ak-izoom .ak-ghost { position: absolute; inset: 0; pointer-events: none; }
+.ak-izoom .ak-boxov { position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); pointer-events: none; transition: transform .4s ease; }   /* box centres overlay, same box as the image */
+.ak-ibody .ak-izoom img { transition: transform .4s ease; transform-origin: center center; will-change: transform; }
+.ak-ibtns { display: flex; gap: 4px; justify-self: end; }
+.ak-ihead button[data-act="thinfilm"], .ak-ihead button[data-act="sd"], .ak-ihead button[data-act="short"],
+.ak-ihead button[data-act="zoom"] { width: auto; min-width: 24px; padding: 0 4px; font-size: 11px; font-weight: 600; }
+.ak-iresize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, #3498db 50%); border-bottom-right-radius: 4px; }
+body.anomaly-darkmode .ak-iresize { background: linear-gradient(135deg, transparent 50%, #cb6724 50%); }
+
+/* ================= map tools floater (the page's own controls, moved in and restyled) ================= */
+/* vertical: [4 analyst] / [3 FlyBy + module counter] / Hierarchy / Layers / Anomaly key
+   horizontal: everything on one row. Lists open as popovers on top (floater never changes size),
+   toward the screen centre: .ak-up = open upward, .ak-left = align to the right edge */
+.ak-tools { overflow: visible; }
+.ak-tbody { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 8px; }
+.ak-tslot { display: flex; flex-direction: column; gap: 4px; }
+.ak-tslot[data-slot="buttons"] { flex-direction: row; flex-wrap: wrap; gap: 4px 3px; }
+/* vertical buttons: a grid, so the floater is only as wide as the widest row (flex-wrap measured as one long row) */
+.ak-tools:not(.ak-h) .ak-tslot[data-slot="buttons"] { display: grid; grid-template-columns: auto auto; justify-content: start; }
+.ak-tools:not(.ak-h) .ak-tslot[data-slot="buttons"] > .leaflet-control-analystLayer { grid-column: 1 / -1; }
+/* horizontal: row 1 = all 8 buttons, row 2 = Hierarchy / Layers / Anomaly Key side by side, equal widths */
+.ak-tools.ak-h .ak-tslot[data-slot="sections"] > .info { min-width: 0; }
+.ak-tools.ak-h .info > h4 { text-align: center !important; padding: 3px 4px !important; }
+.ak-tools.ak-h .ak-tslot { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+/* horizontal sections: 2 per row (Hierarchy | Layers, Anomaly Key | Root Cause Key), equal widths */
+.ak-tools.ak-h .ak-tslot[data-slot="sections"] { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+/* key rows (Anomaly + Root Cause): [swatch] name ...... count (right-aligned) */
+.ak-tools .ak-krow { display: flex; align-items: center; gap: 8px; line-height: 20px; white-space: nowrap; }
+.ak-tools .ak-krow i { float: none !important; flex: none; width: 14px; height: 14px; margin: 0 !important; border-radius: 3px; opacity: .9; }
+.ak-tools .ak-krow .ak-kname { flex: 1; padding-right: 12px; }
+.ak-tools .ak-krow .ak-rcn { opacity: .65; font-variant-numeric: tabular-nums; text-align: right; }
+.ak-tools .ak-knote { font-size: 10px; line-height: 1.3; color: #888; margin-bottom: 4px; white-space: nowrap; }
+/* strip the page's leaflet-bar look */
+.ak-tools .leaflet-control { float: none !important; clear: none !important; margin: 0 !important; position: relative !important;
+  box-shadow: none !important; border: none !important; background: transparent !important; color: inherit !important;
+  filter: none !important; overflow: visible !important; padding: 0 !important; }
+/* icon buttons */
+.ak-tools .btn-group-vertical { display: flex !important; flex-direction: row; gap: 3px; }
+.ak-tools .btn-group-vertical > .btn, .ak-tools .module-counter-toggle {
+  float: none; margin: 0 !important; width: 28px !important; height: 26px !important; padding: 0 !important; border-radius: 3px !important;
+  display: flex !important; align-items: center; justify-content: center; box-sizing: border-box;
+  background: var(--btn) !important; color: var(--btn-fg) !important; border: 1px solid var(--btn-line) !important;
+  filter: none !important; font-weight: normal !important; box-shadow: none !important; transition: background-color .12s ease; }
+.ak-tools .btn-group-vertical > .btn:hover:not(:disabled), .ak-tools .module-counter-toggle:hover { background: var(--btn-hover) !important; }
+.ak-tools .btn-group-vertical > .btn:disabled { opacity: .45; }
+/* "on": page's btn-success / counter open */
+.ak-tools .btn-group-vertical > .btn.btn-success, .ak-tools .btn-group-vertical > .btn.ak-on, .ak-tools .leaflet-control-module-counter.expanded .module-counter-toggle,
+.ak-tools .info:not(.collapsed):not(.ak-hoveropen) > h4 {
+  background: #bdbdbd !important; border-color: #8f8f8f !important; color: #111 !important; }
+body.anomaly-darkmode .ak-tools .btn-group-vertical > .btn.btn-success, body.anomaly-darkmode .ak-tools .btn-group-vertical > .btn.ak-on,
+body.anomaly-darkmode .ak-tools .info:not(.collapsed):not(.ak-hoveropen) > h4,
+body.anomaly-darkmode .ak-tools .leaflet-control-module-counter.expanded .module-counter-toggle {
+  background: #5a5a5a !important; border-color: #8a8a8a !important; color: #fff !important; }
+.ak-tools #flyByConnect.btn-danger { color: #dc2626 !important; }   /* FlyBy not connected (track / select off use btn-danger too: plain) */
+.ak-tools .module-counter-icon { width: 16px; height: 16px; margin: 0; }
+body.anomaly-darkmode .ak-tools .module-counter-icon { filter: invert(.9); }
+.ak-tools .module-counter-label { display: none !important; }
+/* module counter in the title bar (next to the layout switch): header-button size, its panel opens below, right-aligned */.ak-tools .ak-ihead .module-counter-toggle { width: 24px !important; height: 24px !important; }.ak-tools .ak-ihead .leaflet-control-module-counter { display: inline-block; vertical-align: middle; }.ak-tools .ak-ihead .module-counter-panel { left: auto !important; right: 0; top: calc(100% + 6px) !important; bottom: auto !important; cursor: default; }.ak-tools .ak-ihead .ak-ibtns { display: flex; gap: 4px; align-items: center; }
+/* section headers */
+.ak-tools .info { font: inherit !important; width: auto !important; min-width: 0 !important; max-width: none !important; }
+/* leaflet gives every control z-index 800-1000 (own stacking context), which put later controls over earlier popovers */
+.ak-tools .leaflet-control { z-index: auto !important; }
+/* title bar: "Map tools" left, layout switch right, gap shrinks (not the image window's 3-column grid, which doubled the width) */
+.ak-tools > .ak-ihead { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ak-tools > .ak-ihead > span:empty { display: none; }
+/* the sections never set the width (width 0 + min-width 100%): the button rows decide it, headers fill it */
+.ak-tools .ak-tslot[data-slot="sections"] { width: 0; min-width: 100%; }
+.ak-tools .info > h4 { overflow: hidden; text-overflow: ellipsis; }
+.ak-tools .info > h4 { margin: 0 !important; padding: 3px 6px !important; font: 600 12px/1.4 Arial,sans-serif !important; cursor: pointer; text-align: left !important;
+  background: var(--btn); border: 1px solid var(--btn-line); border-radius: 3px; color: var(--btn-fg) !important; user-select: none; white-space: nowrap; }
+.ak-tools .info > h4:hover { background: var(--btn-hover); }
+/* popovers: section lists + the counter's panel */
+.ak-tools .info > div, .ak-tools .module-counter-panel {
+  position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 190px; max-height: 45vh; overflow: auto;
+  padding: 6px 8px !important; border-radius: 4px; background: var(--field); color: var(--fg); border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(0,0,0,.25); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.ak-tools.ak-up .info > div, .ak-tools.ak-up .module-counter-panel { top: auto; bottom: calc(100% + 4px); }
+.ak-tools.ak-left .info > div, .ak-tools.ak-left .module-counter-panel { left: auto; right: 0; }
+.ak-tools .info label { color: inherit; }
+/* anomaly key: plain list, swatch + name per line */
+.ak-tools .legend-list { line-height: 20px; white-space: nowrap; }
+.ak-tools .legend-list i { float: none !important; display: inline-block; vertical-align: middle; width: 14px; height: 14px; margin: 0 8px 0 0; opacity: .9; border-radius: 3px; }
+.ak-tools .module-counter-count span { color: inherit; }
+
+/* window layouts (bottom of Map tools): stacked when narrow, side by side when wide */
+.ak-tlayout { display: flex; flex-direction: column; gap: 4px; width: 0; min-width: 100%; }   /* never widens the window (like the sections) */
+.ak-tools.ak-h .ak-tlayout { flex-direction: row; }
+/* same look as the section headings above (Hierarchy / Layers / keys) */
+.ak-tlayout button { flex: none; min-width: 0; margin: 0 !important; padding: 3px 6px !important; font: 600 12px/1.4 Arial,sans-serif !important;
+  text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none !important;
+  background: var(--btn); border: 1px solid var(--btn-line); border-radius: 3px; color: var(--btn-fg) !important; user-select: none; }
+.ak-tools.ak-h .ak-tlayout button { flex: 1 1 0; text-align: center; padding: 3px 4px !important; }   /* side by side: equal widths (column: natural height) */
+.ak-tlayout button:hover { background: var(--btn-hover); }
+.ak-tlayout button.ak-empty { opacity: .6; }
+/* drag resistance: where the window would be if it weren't stopped at another window's edge (fades in fast, out slower) */
+.ak-dragghost { position: fixed; z-index: 2147482000; pointer-events: none; box-sizing: border-box; border: 2px dashed #e67e22;
+  border-radius: 4px; background: rgba(230,126,34,.08); opacity: 0; transition: opacity .3s ease; }
+.ak-dragghost.on { opacity: 1; transition: opacity .08s ease; }
+/* while a window is dragged: the other windows and the map ignore the mouse (no hover menus opening on the way past) */body.ak-dragging :is(.ak-panel, .ak-imgs, .ak-tools, .ak-qaw, .leaflet-container):not(.ak-dragsrc) { pointer-events: none !important; }body.ak-dragging :is(.ak-panel, .ak-imgs, .ak-tools, .ak-qaw):not(.ak-dragsrc) * { pointer-events: none !important; }
+/* compass (map rotation) */
+.ak-compass { position: fixed; z-index: 2147481000; display: none; width: 520px; height: 520px; user-select: none;
+  --cc: #3498db; --cfg: #222; --cbg: rgba(255,255,255,.55); }
+body.anomaly-darkmode .ak-compass { --cc: #e0904d; --cfg: #eee; --cbg: rgba(0,0,0,.5); }
+.ak-compass svg { position: absolute; inset: 0; overflow: visible; cursor: grab; touch-action: none; }
+.ak-cring { fill: var(--cbg); stroke: var(--cfg); stroke-width: 3; opacity: .9; }
+.ak-ctick { stroke: var(--cfg); stroke-width: 1.5; opacity: .7; }
+.ak-clbl { fill: var(--cfg); font: 700 17px Arial, sans-serif; text-anchor: middle; }
+.ak-carc { fill: none; stroke: var(--cc); stroke-width: 10; stroke-linecap: round; opacity: .85; }
+.ak-cspoke { stroke: var(--cc); stroke-width: 3; }
+.ak-cknob { fill: var(--cc); stroke: #fff; stroke-width: 3; cursor: grab; }
+.ak-cok { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 96px; height: 96px; border-radius: 50%;
+  border: 3px solid var(--cc); background: var(--cbg); color: var(--cfg); font: 700 22px Arial, sans-serif; cursor: pointer;
+  font-variant-numeric: tabular-nums; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+/* middle circle at a right angle (0 / 90 / 180 / -90): green */
+.ak-cok.ak-cright { background: #16a34a; border-color: #16a34a; color: #fff; }
+.ak-chelp { position: absolute; left: -40px; right: -40px; top: 100%; margin-top: 10px; text-align: center; font: 600 13px Arial, sans-serif;
+  color: var(--cfg); text-shadow: 0 0 4px var(--cbg), 0 0 8px var(--cbg); }
+/* the map rotates smoothly to each new angle (one transform on one layer) */
+.ak-rotor { transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+.ak-cok:hover { background: var(--cc); color: #fff; }
+.ak-cdeg { position: absolute; left: 0; right: 0; top: 100%; margin-top: 8px; text-align: center; font: 700 15px Arial, sans-serif; color: var(--cfg);
+  text-shadow: 0 0 4px var(--cbg); }
+/* while the compass is open the windows go see-through (the map stays as is) */
+body.ak-compassing :is(.ak-panel, .ak-imgs, .ak-tools, .ak-qaw) { opacity: .3; transition: opacity .15s ease; }
+/* ================= QA window ================= */
+.ak-qaw { display: flex; flex-direction: column; min-width: 160px; overflow: hidden; }
+.ak-qaw > .ak-ihead { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none; }
+/* grid scrolls inside the window (window never goes off screen); header row + first column stay put */
+.ak-qagrid { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; padding: 0 8px 8px 0; transition: max-height .14s ease-out; user-select: none; }   /* row-count snaps glide */   /* no top padding: the header row sits right under the title, nothing shows above it */
+.ak-qagrid table { table-layout: fixed; width: max-content; border-collapse: separate; border-spacing: 0; font: 12px/1.3 Arial,sans-serif; font-variant-numeric: tabular-nums; }
+.ak-qagrid th, .ak-qagrid td { height: 22px; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; text-align: center; white-space: nowrap;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ak-qagrid tr > :first-child { border-left: 1px solid var(--line); }
+.ak-qagrid thead th { border-top: 1px solid var(--line); }
+.ak-qagrid th { background: var(--btn); color: var(--btn-fg); font-weight: 600; position: sticky; z-index: 1; }
+.ak-qagrid thead th { top: 0; z-index: 8; border-bottom: 2px solid #e67e22; }   /* orange line between the ID row and the rest */   /* header row above everything (rows scroll under it, circles included) */
+.ak-qagrid tbody th { left: 0; z-index: 4; }   /* row labels (and their circles) above the cells */
+.ak-qagrid thead .ak-qacorner { left: 0; z-index: 9; text-align: left; padding-left: 6px; }   /* "Defect ID": left, like the row labels */
+.ak-qagrid thead th[data-col]:not(.ak-qaph) { cursor: pointer; }
+.ak-qagrid thead th[data-col]:not(.ak-qaph):hover { text-decoration: underline; }   /* no colour change on hover anywhere in the grid */
+.ak-qagrid td { background: var(--field); }
+.ak-qagrid .ak-qaph { opacity: .55; }   /* placeholder columns (window wider than the data) */
+/* text cells (type / root cause names): left aligned, cut off with … ; row labels left aligned */
+.ak-qagrid td.ak-qatxt { text-align: left; padding-left: 6px; }       /* words: left */
+.ak-qagrid td.ak-qanum { text-align: right; padding-right: 6px; }     /* numbers: right */
+/* broken QA rule: the cell is tinted red (inline style, like the type / cause colours); its column number too */
+.ak-qagrid thead th.ak-qaerrcol { background: #FF0000 !important; color: #000 !important; }   /* anomaly has an error */
+.ak-qagrid thead th.ak-qawarncol { background: #FFA000 !important; color: #000 !important; }   /* warnings only */
+.ak-qagrid td.ak-qaflag { cursor: pointer; }   /* red / amber / green cell: click to mark okay / undo */
+.ak-qagrid tbody th { text-align: left; padding-left: 6px; }
+/* sort column: square buttons left of the row labels (pinned like the labels; sorting not wired up yet) */
+.ak-qagrid tbody th:not(.ak-qasort), .ak-qagrid thead .ak-qacorner { left: 27px; }
+.ak-qagrid th.ak-qasort { left: 0; padding: 0 !important; text-align: center; }
+.ak-qagrid thead th.ak-qasort { z-index: 9; }
+.ak-qagrid tbody tr[data-row] > th.ak-qasort, .ak-qagrid th.ak-qasortclear { cursor: pointer; transition: background-color .15s ease; }
+.ak-qagrid tbody tr[data-row] > th.ak-qasort:hover { background: color-mix(in srgb, var(--qacur) 25%, var(--btn)); }
+.ak-qagrid tbody tr[data-row] > th.ak-qasort.ak-on { background: color-mix(in srgb, var(--qacur) 70%, var(--btn)); }
+.ak-qagrid tbody tr[data-row] > th.ak-qasort.ak-on:hover { background: color-mix(in srgb, var(--qacur) 55%, var(--btn)); }
+.ak-qagrid tbody tr[data-row] > th.ak-qasort.ak-on.ak-idle { background: color-mix(in srgb, #888 55%, var(--btn)); }   /* selected but changes nothing */
+.ak-qagrid tbody tr[data-row] > th.ak-qasort.ak-on.ak-idle:hover { background: color-mix(in srgb, #888 40%, var(--btn)); }
+.ak-qagrid th.ak-qasortclear { font-size: 12px; opacity: .8; }
+.ak-qagrid th.ak-qasortclear:hover { opacity: 1; background: var(--btn-hover); }
+/* collapse / expand button: small circle at the right edge of each row label (half a row tall) */
+/* the label text trims itself; the cell lets the button sit on its right border */
+.ak-qagrid tbody tr[data-row] > th, .ak-qagrid tbody tr.ak-qarowc > th { overflow: visible; }
+.ak-qalbl { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-qacoll { position: absolute; right: -9px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); border-radius: 50%; z-index: 5; background: var(--btn);   /* centred on the label's right border */
+  border: 2px solid var(--qa-dot, #222); cursor: pointer; box-sizing: border-box; }
+body.anomaly-darkmode .ak-qagrid { --qa-dot: #e5e5e5; --qaheatL: 60%; }
+/* a row with a red (rule-breaking) cell: its circle goes red */
+.ak-qacoll.ak-err { border-color: #FF0000; background: color-mix(in srgb, #FF0000 25%, var(--btn)); }
+.ak-qacoll, .ak-qaexp { transition: background-color .15s ease; }
+.ak-qaerrup path, .ak-qaerrdn path { transition: fill .15s ease; }
+.ak-qagrid tbody th.ak-err:hover:not(:has(.ak-qacoll:hover, .ak-qaexp:hover)) .ak-qalbl { text-decoration: underline; }   /* red label = clickable (jump to first error) */
+.ak-qacoll:hover, .ak-qaexp:hover { background: var(--qa-dot, #222) !important; }   /* hover: fills with the outline colour */
+.ak-qacoll.ak-err:hover, .ak-qaexp.ak-err:hover { background: #FF0000 !important; }
+/* expand button for collapsed rows: on the border where they were, between the buttons of the rows above / below;
+   red if any of those rows has a red cell */
+.ak-qaexp { position: absolute; right: -21px; width: 17px; height: 17px; border-radius: 50%; z-index: 6; cursor: pointer; box-sizing: border-box;  background: var(--btn); border: 2px solid var(--qa-dot, #222); }   /* same look as the collapse circles */
+.ak-qaexp.ak-err { border-color: #FF0000; background: color-mix(in srgb, #FF0000 25%, var(--btn)); }
+.ak-qaexp.top { top: 0; transform: translateY(-50%); }
+.ak-qaexp.bottom { bottom: 0; transform: translateY(50%); }
+.ak-qaexp.mid { top: 50%; transform: translateY(-50%); }
+/* row label of a row with a red cell: tinted red; clicking it opens the first anomaly with that problem */
+.ak-qagrid tbody th.ak-err { background: color-mix(in srgb, #FF0000 40%, var(--btn)) !important; cursor: pointer; }
+tr.ak-qarowc .ak-qacoll { width: 8px; height: 8px; background: var(--btn-fg); }   /* collapsed: filled *//* collapsed row: half height, greyed, no text; the fill row takes up the space they gave up */.ak-qagrid tr.ak-qarowc > *, .ak-qagrid tr.ak-qafill > * { height: 11px; padding: 0 !important; font-size: 0; background: var(--line) !important; }
+.ak-qagrid tr.ak-qarowc > td, .ak-qagrid tr.ak-qafill > * { opacity: .45; }   /* (not the label cell: its circle keeps full colour) */.ak-qagrid tr.ak-qafill > * { height: auto; opacity: .2; }
+/* expanded copy of a cut-off cell (hover) */
+.ak-qapop { position: fixed; z-index: 1000004; pointer-events: none; box-sizing: border-box; white-space: nowrap; overflow: hidden;
+  border-radius: 3px; box-shadow: 0 2px 10px rgba(0,0,0,.35); transition: width .14s ease-out, left .14s ease-out, opacity .14s ease; }
+/* focused column outline: drawn on top of the cell content and colours */
+/* anomaly in another zone, or left out by the filters: dimmed (title buttons hide them instead) */
+.ak-qagrid .ak-qadim { opacity: .35; }
+.ak-qagrid tr.ak-qarowdim > * { opacity: .35; }   /* ! mode: row with nothing of that kind */
+.ak-qagrid thead th.ak-qadim { font-weight: normal; opacity: 1; color: color-mix(in srgb, currentColor 40%, transparent); }   /* header stays opaque: rows scroll under it */
+.ak-qagrid thead tr.ak-qarowdim > * { opacity: 1; }
+/* column shift animation (row labels stay put) */
+.ak-qagrid td, .ak-qagrid thead th:not(.ak-qacorner):not(.ak-qasort) { transform: translateX(calc(var(--qs, 0px) - var(--qpeek, 0px))); }   /* --qpeek: only a sliver of the column before shows */
+.ak-qagrid.ak-qaslide td, .ak-qagrid.ak-qaslide thead th:not(.ak-qacorner) { transition: transform .18s ease-out; }
+/* focused anomaly: its column outlined (blue light / orange dark, like the title bars) */
+.ak-qaw { --qacur: #3498db; }
+body.anomaly-darkmode .ak-qaw { --qacur: #e0904d; }
+/* focus outline: its own element over the grid, so columns glide through it (Q / E) and it glides with them (wheel) */
+.ak-qaoutline { position: absolute; pointer-events: none; z-index: 6; border-left: 2px solid var(--qacur); border-right: 2px solid var(--qacur); box-sizing: border-box;   /* two lines, full visible grid height */
+  transition: left .18s ease-out, width .18s ease-out, opacity .12s ease; }
+.ak-qaoutline.ak-qanoanim { transition: none; }
+/* while wheel-scrolling: the outline is drawn on the focused column's own cells instead (moves with them), then swaps back */
+.ak-qagrid.ak-qacellmode td.ak-qacur { position: relative; }
+.ak-qagrid.ak-qacellmode .ak-qacur::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-left: 2px solid var(--qacur); border-right: 2px solid var(--qacur); }
+.ak-qaw.ak-qascrolling .ak-qaoutline { display: none; }
+.ak-qagrid thead .ak-qacur { font-weight: 700; }
+/* the extra column past the window width fades out, so a width between whole columns has no hard edge or gap */
+.ak-qagrid table { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent calc(100% - 4px));
+  mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent calc(100% - 4px)); }
+.ak-qaw { position: fixed; }
+.ak-qaw .ak-qacornr { z-index: 12; }   /* size handle: bottom-right corner, same look as the image panel */
+/* column position: a line with end bars (start .. end) and a dot you can drag. Light: blue / white, dark: orange */
+.ak-qaw { --qasb: #3498db; --qasdot: #fff; }
+body.anomaly-darkmode .ak-qaw { --qasb: #cb6724; --qasdot: var(--btn); }
+/* the bar: a stretched-out dot (same height and outline), padded by half a dot so the dot stays inside at the ends */
+.ak-qascroll { position: absolute; height: 11px; z-index: 11; transform: translateY(-50%); }
+.ak-qascroll::before { content: ""; position: absolute; top: 0; bottom: 0; left: -5.5px; right: -5.5px; box-sizing: border-box;
+  background: var(--qasdot); border: 2px solid var(--qasb); border-radius: 6px; }
+body.anomaly-darkmode .ak-qaw { --qasdot: #000; }
+.ak-qasdot { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; transform: translate(-50%, -50%);
+  background: var(--qasb); border: 2px solid var(--qasb); cursor: grab; transition: left .18s ease-out, background-color .15s ease; }
+.ak-qasdot::before { content: ""; position: absolute; inset: -6px; }   /* easier to grab */
+.ak-qasdot:hover, .ak-qasdrag .ak-qasdot { filter: brightness(1.25); transform: translate(-50%, -50%) scale(1.15); }
+.ak-qasdrag .ak-qasdot { transition: background-color .15s ease; }   /* follows the mouse while dragging */
+/* red triangles: error rows scrolled out of view above / below */
+.ak-qaerrup, .ak-qaerrdn { position: absolute; width: 17px; height: 15px; z-index: 11; cursor: pointer; }   /* same size / look as the red circles */
+.ak-qaerrup svg, .ak-qaerrdn svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ak-qaerrup path, .ak-qaerrdn path { fill: color-mix(in srgb, #FF0000 25%, var(--btn)); stroke: #FF0000; stroke-width: 2; stroke-linejoin: round; }
+.ak-qaerrup:hover path, .ak-qaerrdn:hover path { fill: #FF0000; }
+/* amber: the same marks for warnings (only where there's no error: red always wins) */
+.ak-qacoll.ak-warn, .ak-qaexp.ak-warn { border-color: #FFA000; background: color-mix(in srgb, #FFA000 25%, var(--btn)); }
+.ak-qacoll.ak-warn:hover, .ak-qaexp.ak-warn:hover { background: #FFA000 !important; }
+.ak-qagrid tbody th.ak-warn { background: color-mix(in srgb, #FFA000 40%, var(--btn)) !important; cursor: pointer; }
+.ak-qagrid tbody th.ak-warn:hover:not(:has(.ak-qacoll:hover, .ak-qaexp:hover)) .ak-qalbl { text-decoration: underline; }
+.ak-qaerrup.ak-warn path, .ak-qaerrdn.ak-warn path { fill: color-mix(in srgb, #FFA000 25%, var(--btn)); stroke: #FFA000; }
+.ak-qaerrup.ak-warn:hover path, .ak-qaerrdn.ak-warn:hover path { fill: #FFA000; }
+.ak-qaerrup::before, .ak-qaerrdn::before { content: ""; position: absolute; inset: -12px -14px -12px -14px; }   /* easier to click */
+/* ================= toasts ================= */
+.ak-toast { position: fixed; left: 50%; pointer-events: none; color: #fff; background: rgba(0,0,0,.75);
+  border-radius: 6px; padding: 8px 16px; opacity: 0; transition: opacity .15s ease; text-align: center; }
+.ak-toast.show { opacity: 1; }
+.ak-toast-bottom { bottom: 40px; transform: translateX(-50%); z-index: 1000003; max-width: 80vw; font: 600 14px/1.3 Arial,sans-serif; }
+.ak-toast-center { top: 50%; transform: translate(-50%,-50%); z-index: 1000000; font: 600 22px/1 Arial,sans-serif; background: rgba(0,0,0,.65); }
+
+/* ================= block move ================= */
 .ak-block-anchor, .ak-block-anchor * { cursor: ${svgCursor(ICON.anchor, 14, 14)} !important; }
 .ak-block-extent, .ak-block-extent * { cursor: ${svgCursor(ICON.x, 14, 14)} !important; }
 .ak-block-dest, .ak-block-dest * { cursor: ${svgCursor(ICON.anchorGreen, 14, 14)} !important; }
+.ak-block-mark { pointer-events: none; }
+
+/* ================= remember view ================= */
+.ak-zone-arrow { position: absolute; z-index: 1000; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+  display: none; cursor: pointer; pointer-events: auto; border-radius: 50%; background: rgba(52,152,219,.9);
+  box-shadow: 0 2px 8px rgba(0,0,0,.4); color: #fff; font: 700 20px/34px Arial,sans-serif; text-align: center; user-select: none; }
+.ak-view-warn { position: fixed; inset: 0; z-index: 1000002; pointer-events: none; box-sizing: border-box;
+  border: 3px solid rgba(230,81,0,.85); display: none; }   /* view won't be remembered */
+
+/* ================= info popup ================= */
+#ak-info { position: fixed; inset: 0; z-index: 1000001; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
+#ak-info .ak-info-card { background: #fff; color: #222; border-radius: 6px; box-shadow: 0 4px 24px rgba(0,0,0,.35);
+  padding: 12px 16px 14px; max-width: 96vw; max-height: 92vh; overflow: auto; font: 13px/1.45 Arial,sans-serif; }
+/* two columns so everything shows at once; one line per row */
+#ak-info .ak-info-cols { display: grid; grid-template-columns: auto auto; column-gap: 32px; align-items: start; }
+#ak-info td { white-space: nowrap; }
+#ak-info .ak-info-head { font-weight: 700; font-size: 15px; color: #fff; background: #3498db; margin: -12px -16px 8px; padding: 8px 16px;
+  border-radius: 6px 6px 0 0; display: flex; justify-content: space-between; align-items: center; }
+#ak-info .ak-info-x { cursor: pointer; padding: 0 4px; }
+#ak-info .ak-info-sec { font-weight: 700; margin: 10px 0 4px; color: #1f6fb2; }
+#ak-info .ak-info-gap { height: 8px; }
+#ak-info table { border-collapse: collapse; width: 100%; }
+#ak-info td { padding: 2px 6px; vertical-align: top; }
+#ak-info td:first-child { white-space: nowrap; width: 1%; }
+#ak-info kbd, #ak-info-hint kbd { display: inline-block; min-width: 18px; text-align: center; padding: 1px 5px; border: 1px solid #bbb;
+  border-bottom-width: 2px; border-radius: 3px; background: #f6f6f6; font: 600 11px/1.4 Arial,sans-serif; color: #333; }
+#ak-info-hint { position: fixed; top: 12px; left: 50%; transform: translate(-50%,-8px); z-index: 1000001; pointer-events: none;
+  padding: 5px 12px; border-radius: 14px; background: rgba(0,0,0,.65); color: #fff; font: 12px/1.4 Arial,sans-serif;
+  opacity: 0; transition: opacity .3s ease, transform .3s ease; }
+#ak-info-hint.show { opacity: 1; transform: translate(-50%,0); }
+/* K: keybind labels on their buttons */
+.ak-keyhint { position: fixed; z-index: 1000002; transform: translate(-70%,-45%); pointer-events: none; padding: 0 4px; min-width: 14px;
+  text-align: center; font: 700 10px/15px Arial,sans-serif; color: #fff; background: #3498db; border-radius: 3px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+body.anomaly-darkmode .ak-keyhint { background: #cb6724; color: #000; }
+.ak-keyhint.ak-keyhint-c { transform: translate(-50%,-50%); white-space: pre; text-align: left; padding: 4px 8px; line-height: 16px; font-size: 11px; }
+body.anomaly-darkmode #ak-info .ak-info-card { background: #1e1e1e; color: #e5e5e5; }
+body.anomaly-darkmode #ak-info .ak-info-head { background: #cb6724; color: #000; }
+body.anomaly-darkmode #ak-info .ak-info-sec { color: #e0904d; }
+body.anomaly-darkmode #ak-info kbd { background: #2d2d2d; border-color: #555; color: #e5e5e5; }
 `;
     document.head.appendChild(style);
 }
@@ -453,7 +1061,16 @@ function keybinds(){
         input.blur();
     }
 
-    document.addEventListener('keydown', e => {
+    // keys that are ours (Q / E / Tab / R / T / K / Z ...): taken first (window capture) and kept from the page, whose own
+    // old keybinds would otherwise also fire (E = its Fix). Page-button keys (S, D, F ...) and Esc go the normal way below.
+    W.addEventListener('keydown', e => {
+        if (!OWN_ACTIONS[KEYBINDS[e.key?.toLowerCase()]]) return;
+        onKey(e);
+        if (e._akDone) e.stopImmediatePropagation();
+    }, true);
+    document.addEventListener('keydown', onKey);
+    function onKey(e){
+        if (e._akSeen) return; e._akSeen = true;
         // held keys only repeat for Q / E (keep stepping through anomalies)
         if ((e.repeat && !/^[qe]$/i.test(e.key)) || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
         const input = searchInput(), active = document.activeElement;
@@ -490,13 +1107,13 @@ function keybinds(){
             const pb = document.querySelector(id === 'CycleDefect' ? '.ak-panel .ak-counter' : `.ak-panel [data-btn="${id}"]`);
             if (pb) { pb.classList.add('ak-press'); clearTimeout(pb._akPress); pb._akPress = setTimeout(() => pb.classList.remove('ak-press'), 150); }
         }
-        if (OWN_ACTIONS[id]) { e.preventDefault(); OWN_ACTIONS[id](); return; }
+        if (OWN_ACTIONS[id]) { e.preventDefault(); e._akDone = true; OWN_ACTIONS[id](); return; }
         const btn = document.getElementById(id);
         if (!btn || btn.disabled) return;
         e.preventDefault();
         btn.click();
         if (id === 'Save' || id === 'Reset') { W.akCloseList?.(); document.activeElement?.closest?.('.ak-sel')?.querySelector('select')?.blur(); }   // done with the R / T list
-    });
+    }
 
     document.addEventListener('input', e => {                   // strip pasted non-digits
         const input = searchInput();
@@ -4922,3 +5539,7 @@ function frameOrder(){
     W.akFrameOrder = { toggle: async () => { await getMap(); return setOn(!on); }, isOn: () => on, entries: () => entries };
 }
 frameOrder();
+
+
+}
+extra2()
