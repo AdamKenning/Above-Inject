@@ -1,4 +1,4 @@
-const VERSION = "4.1.1";
+const VERSION = "4.1.2";
 
 function extra2(){
 // =====================================================================
@@ -47,6 +47,7 @@ function keyHints(){
         [q('.ak-panel [data-act="info"]'), 'I'],
         [q('.ak-panel [data-act="keys"]'), 'K'],
         [q('.ak-imgs [data-act="fit"]'), 'A'],
+        [q('.leaflet-control-layers-panel > h4'), 'W'],   // last switched layer
         [q('#findDefectNum input[name="defectNum"]'), '0–9'],
         // images: the zoom keys, centred on each image (their tooltips are off: the mouse sits on them while zooming)
         ...[...document.querySelectorAll('.ak-imgs .ak-izoom')].map(z => [z, 'Shift : zoom in under the mouse\nShift + mouse wheel : change zoom level', 'center']),
@@ -612,6 +613,14 @@ body.anomaly-darkmode .ak-presize { background: #e0904d; }
 .ak-grad { height: 24px; line-height: 22px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--field); }
 .ak-grad.warn { color: #d97706; font-weight: 700; }
 .ak-grad.bad { color: #dc2626; font-weight: 700; }
+/* hover: the gradient box turns into a ZERO button (click = peak + ref to 0) */
+.ak-grad { cursor: pointer; position: relative; }
+.ak-grad { transition: color .15s; } .ak-grad:hover { color: transparent !important; }
+.ak-grad::after { content: "ZERO"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px;
+  color: #fff; background: #FF2020; border-radius: 2px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.ak-grad:hover::after { opacity: 1; }
+.ak-grad.ak-zeroed::after { opacity: 1; background: #2ecc40; color: #000; }   /* clicked: flashes green */
+.ak-ihead button[data-act="sd"] { font-weight: 900 !important; font-size: 13px !important; }   /* σ reads light otherwise */
 
 .ak-defect, .ak-qa { display: flex; flex-direction: column; gap: 4px; }
 .ak-defect { grid-area: defect; }
@@ -689,7 +698,9 @@ body.anomaly-darkmode .ak-panel .ak-actions .btn-default:hover:not(:disabled), b
 .ak-imgs { --w: 320px; --h: 240px; overflow: hidden; }
 .ak-ihead { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
 /* image window title bar: frame label left, buttons right (like the other windows) */
-.ak-imgs > .ak-ihead { display: flex; justify-content: space-between; }
+.ak-imgs > .ak-ihead { display: flex; justify-content: space-between; flex-wrap: wrap; row-gap: 4px;
+  width: 0; min-width: 100%; box-sizing: border-box; }   /* takes the images' width, never widens the panel: small = buttons drop to their own line */
+.ak-imgs > .ak-ihead > .ak-ibtns { margin-left: auto; flex-wrap: nowrap; justify-content: flex-end; }   /* one row: the stacked layout keeps the images at least this wide */
 .ak-ihead span { font-size: 14px; white-space: nowrap; }
 .ak-ihead button { justify-self: end; }
 .ak-iframe { font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -725,12 +736,15 @@ body.anomaly-darkmode .ak-panel .ak-actions .btn-default:hover:not(:disabled), b
 /* "house" shape: a 32px square with a 12px point towards its edge; black outer shape (2px outline), coloured inner,
    black text centred on the square */
 .ak-edge { --ec: #000; --ebg: #3498db; position: absolute; width: 44px; height: 32px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
-  pointer-events: auto; background: var(--ec); color: var(--ec); font: 700 11px Arial, sans-serif; }
+  pointer-events: none; background: var(--ec); color: var(--ec); font: 700 11px Arial, sans-serif; }
 .ak-edge::before { content: ""; position: absolute; inset: 2px; background: var(--ebg); clip-path: inherit; }
 .ak-edge > span { position: relative; }
-body.anomaly-darkmode .ak-edge { --ebg: #cb6724; }   /* black outline + text; fill blue (light) / orange (dark), red when a pair is well off-centre */
-body .ak-edge.ak-err { --ebg: #FF2020; }
+.ak-edge { transition: opacity .15s; } .ak-edge.ak-near, .ak-edges.ak-zoomed .ak-edge { opacity: 0; }   /* see under them: mouse near (NEAR_PX) or Shift zoom */
+/* black outline + text; fill: green = centred (40-60 %), yellow = a bit out (25-75 %), red = far out */
+body .ak-edge.ak-ok { --ebg: #2ecc40; } body .ak-edge.ak-warn { --ebg: #FFD000; } body .ak-edge.ak-err { --ebg: #FF2020; }
 .ak-edge-l, .ak-edge-r { width: 44px; height: 32px; } .ak-edge-t, .ak-edge-b { width: 32px; height: 44px; }
+/* small images: half size, no text (just the coloured arrows) */
+.ak-edges.ak-small .ak-edge { zoom: .5; } .ak-edges.ak-small .ak-edge > span { display: none; }
 /* pairs swapped: each square sits flush on the edge beside its corner, points nearly meeting in the corner */
 .ak-edge-l { left: 26px; bottom: 4px; padding-left: 12px; clip-path: polygon(0 50%, 12px 0, 100% 0, 100% 100%, 12px 100%); }
 .ak-edge-r { right: 26px; top: 4px; padding-right: 12px; clip-path: polygon(100% 50%, calc(100% - 12px) 0, 0 0, 0 100%, calc(100% - 12px) 100%); }
@@ -742,8 +756,8 @@ body .ak-edge.ak-err { --ebg: #FF2020; }
 .ak-edge-b::before { clip-path: polygon(50% 100%, 0 calc(100% - 11px), 0 0, 100% 0, 100% calc(100% - 11px)); }
 .ak-edge-t::before { clip-path: polygon(50% 0, 100% 11px, 100% 100%, 0 100%, 0 11px); }
 .ak-measwrap { position: absolute; inset: 0; pointer-events: none; transition: transform .4s ease; z-index: 1; }
-.ak-measbox { position: absolute; box-sizing: border-box; border: 1px solid #0b2a80; opacity: .5; pointer-events: auto; transition: opacity .15s; }   /* measure box: hover hides it */
-.ak-measbox:hover, .ak-measwrap.ak-zoomed .ak-measbox { opacity: 0; }
+.ak-measbox { position: absolute; box-sizing: border-box; border: 1px solid #0b2a80; opacity: .5; pointer-events: none; transition: opacity .15s; }   /* measure box: hover hides it */
+.ak-measbox.ak-near, .ak-measwrap.ak-zoomed .ak-measbox { opacity: 0; }
 .ak-ifit { position: relative; transform-origin: 0 0; }   /* fit-to-boxes (A) layer: instant, Shift zoom works inside it */
 .ak-izoom .ak-ghost { position: absolute; inset: 0; pointer-events: none; }
 .ak-izoom .ak-boxov { position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); pointer-events: none; transition: transform .4s ease; }   /* box centres overlay, same box as the image */
@@ -1282,7 +1296,7 @@ function anomalyPanel(){
         function ddMark(){ if (dd) dd.el.querySelectorAll('[data-i]').forEach(r => r.classList.toggle('ak-cur', +r.dataset.i === dd.sel.selectedIndex)); }
         function ddOpen(sel){
             ddClose();
-            W.akColourTemp?.set(sel.dataset.k === 'rootCause' ? 'cause' : 'off');   // map shows what this list is about
+            // (no temporary map colouring while the list is open: it flicked on / off on every change)
             const w = sel.parentElement, el = document.createElement('div');
             el.className = 'ak-dd';
             el.innerHTML = [...sel.options].map((o, i) => `<div data-i="${i}">${o.text.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</div>`).join('');
@@ -1323,6 +1337,22 @@ function anomalyPanel(){
             if (/^[a-z]$/i.test(e.key)) e.preventDefault();
             else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); inp.blur(); }
         }, true));
+        // gradient box (read-only): hover shows ZERO; click sets peak and ref to 0 (missing modules, visuals, tracker ...),
+        // through the boxes as if typed, so S then saves it. Leaving shows the gradient again.
+        if (E.gradient) {
+            E.gradient.title = 'Click to zero values (peak and ref = 0)';
+            // straight into the page's form (and every event it may listen to), then re-read; checked again a few times,
+            // in case the page re-filled the boxes in between (it updates them on its own timer)
+            const zero = () => { for (const k of ['peak', 'ref']) { if (!E[k] || !S[k] || E[k].disabled) continue;
+                E[k].value = '0'; copyOut(k); for (const t of ['keyup', 'blur']) fire(S[k], t); } sync(); };
+            const isZero = () => ['peak', 'ref'].every(k => !S[k] || parseFloat(S[k].value) === 0);
+            E.gradient.addEventListener('click', () => {
+                zero();
+                let n = 0; const check = () => { if (isZero() || ++n > 5) return; zero(); setTimeout(check, 120); };
+                setTimeout(check, 120);
+                E.gradient.classList.add('ak-zeroed'); setTimeout(() => E.gradient.classList.remove('ak-zeroed'), 400);
+            });
+        }
         panel.querySelectorAll('.ak-sel select').forEach(sel => {
             const k = sel.dataset.k;
             if (NUM_KEYS.includes(k)) {
@@ -2061,6 +2091,7 @@ function imageFloater(){
                 else img._akOrigin = setTimeout(() => { if (!img.parentElement.matches(':hover')) img.style.transformOrigin = ''; }, 450);   // after the zoom-out
                 img.style.transform = on ? `scale(${ZOOMS[zi]})` : '';
                 const mw = img.parentElement.querySelector('.ak-measwrap'); if (mw) { mw.style.transformOrigin = img.style.transformOrigin; mw.style.transform = img.style.transform; mw.classList.toggle('ak-zoomed', on); }
+                img.parentElement.parentElement.querySelector('.ak-edges')?.classList.toggle('ak-zoomed', on);   // edge arrows fade while Shift zooms
                 const o = img.parentElement.querySelector('.ak-boxov'); if (o) { o.style.transformOrigin = img.style.transformOrigin; o.style.transform = img.style.transform; }   // overlay zooms with it
             }
         }
@@ -2068,26 +2099,39 @@ function imageFloater(){
         // thermal don't line up exactly), widened to the image's shape and kept inside it. Same area (as fractions) on both images.
         const FIT_KEY = 'akImgFit', FIT_PAD = 0.35, FIT_MIN = 0.15;   // margin; smallest area = 15% of the image (max ~6.7x)
         let fitOn = localStorage.getItem(FIT_KEY) === 'true', fitSig = '', fitVal = null, fitM = null;
-        // edge arrows (A on, thermal image): distance from the boxes to each image edge. A left/right or top/bottom pair
-        // that's off-centre goes amber (gap differs by > EDGE_WARN of the pair), red (> EDGE_ERR)
-        const EDGE_WARN = 0.25, EDGE_ERR = 0.5;
+        // edge arrows (thermal image): how the free space around the boxes splits. Wiggle room = image width - boxes' width;
+        // left % = share of it on the left (left + right = 100), same for top / bottom. Whole %: GREEN_LO-(100-GREEN_LO) green,
+        // YELLOW_LO-(100-YELLOW_LO) yellow, beyond that red
+        const GREEN_LO = 40, YELLOW_LO = 25, EDGE_SMALL_W = 300;   // image narrower than EDGE_SMALL_W px: small arrows, no text
         const arrows = timg ? (() => { const d = document.createElement('div'); d.className = 'ak-edges';
             d.innerHTML = ['l', 'b', 't', 'r'].map(k => `<div class="ak-edge ak-edge-${k}"><span></span></div>`).join('');
             timg.parentElement.parentElement.appendChild(d); return d; })() : null;   // outside the fit layer: stays put
+        // mouse near an edge arrow or the measure box (within NEAR_PX of it): that one fades, so you can see under it
+        const NEAR_PX = 24;
+        if (timg) {
+            const zw = timg.parentElement.parentElement;
+            const marks = () => zw.querySelectorAll('.ak-edge, .ak-measbox');
+            zw.addEventListener('mousemove', e => { for (const el of marks()) { const r = el.getBoundingClientRect();
+                el.classList.toggle('ak-near', e.clientX > r.left - NEAR_PX && e.clientX < r.right + NEAR_PX && e.clientY > r.top - NEAR_PX && e.clientY < r.bottom + NEAR_PX); } });
+            zw.addEventListener('mouseleave', () => marks().forEach(el => el.classList.remove('ak-near')));
+        }
         function drawArrows(){
             if (!arrows) return;
-            const m = fitOn && fitM; arrows.style.display = m ? '' : 'none'; if (!m) return;
-            const lvl = (a, b) => { const d = Math.abs(a - b) / Math.max(1, a + b); return d > EDGE_ERR ? 'ak-err' : d > EDGE_WARN ? 'ak-warn' : ''; };
-            const h = lvl(m.l, m.r), v = lvl(m.t, m.b);
+            const m = fitM; arrows.style.display = m && !timg.classList.contains('ak-none') ? '' : 'none'; if (!m) return;   // always (A on or off)
+            arrows.classList.toggle('ak-small', timg.clientWidth < EDGE_SMALL_W);
+            const pct = (a, b) => { const w = Math.max(0, a) + Math.max(0, b); return w ? Math.round(Math.max(0, a) / w * 100) : 50; };
+            const P = { l: pct(m.l, m.r), t: pct(m.t, m.b) }; P.r = 100 - P.l; P.b = 100 - P.t;
+            const lvl = p => { const lo = Math.min(p, 100 - p); return lo >= GREEN_LO ? 'ak-ok' : lo >= YELLOW_LO ? 'ak-warn' : 'ak-err'; };
             for (const k of ['l', 'r', 't', 'b']) {
                 const el = arrows.querySelector('.ak-edge-' + k);
-                el.className = `ak-edge ak-edge-${k} ${'lr'.includes(k) ? h : v}`;
-                el.firstChild.textContent = Math.round(m[k]);
-                el.title = { l: 'Boxes to left edge', r: 'Boxes to right edge', t: 'Boxes to top edge', b: 'Boxes to bottom edge' }[k] + ` : ${Math.round(m[k])} px`;
+                el.className = `ak-edge ak-edge-${k} ${lvl(P[k])}`;   // a pair always shares a colour (p and 100 - p)
+                el.firstChild.textContent = P[k] + '%';
             }
         }
-        function fitBox(){
-            if (!fitOn || ti < 0) return null;
+        // worked out whether A is on or not (the edge arrows always show); only applied when it is
+        function fitBox(){ const v = fitCalc(); return fitOn ? v : null; }
+        function fitCalc(){
+            if (ti < 0) return null;
             const s = srcs[ti][1].getAttribute('src') || '', nw = timg.naturalWidth, nh = timg.naturalHeight;
             const sig = s + '|' + nw + 'x' + nh; if (sig === fitSig) return fitVal; fitSig = sig; fitVal = null; fitM = null;
             const rec = s && nw && pageDefects().find(e => e.defect.thermoImagePath === s);
@@ -2183,7 +2227,9 @@ function imageFloater(){
         function minImgW(){
             const panel = document.querySelector('.ak-panel');
             if (panel && !panelWatched) { new ResizeObserver(() => setImgW(imgW)).observe(panel); panelWatched = true; }
-            if (!MATCH_PANEL_H || !isH() || !panel || !panel.classList.contains('ak-h') || !panel.offsetHeight) return MIN_IMG_W;
+            // stacked (vertical): never narrower than the title-bar buttons in one row (they can drop below the frame number, not wrap)
+            if (!isH()) { const b = box.querySelector('.ak-ihead > .ak-ibtns'); return Math.max(MIN_IMG_W, b ? b.scrollWidth + 12 : 0); }
+            if (!MATCH_PANEL_H || !panel || !panel.classList.contains('ak-h') || !panel.offsetHeight) return MIN_IMG_W;
             return Math.max(MIN_IMG_W, (panel.offsetHeight - chrome().h) / ASPECT);   // floater height = panel height
         }
         function maxImgW(){ // biggest size that still fits the window in the current layout
@@ -2680,6 +2726,10 @@ function qaWindow(){
               ]
             .map(([id, label, short]) => ({ id, label, short, cells: {} })),
     };
+    // rows in the order last dragged into (any rows not in the saved list keep their place at the end)
+    const ROW_ORDER_KEY = 'akQARowOrder';
+    try { const ord = JSON.parse(localStorage.getItem(ROW_ORDER_KEY) || '[]'), at = id => { const i = ord.indexOf(id); return i < 0 ? 1e9 : i; };
+        model.rows.sort((x, y) => at(x.id) - at(y.id)); } catch (_) {}
     let box = null, hidden = localStorage.getItem(HIDDEN_KEY) !== 'false';   // closed until opened once
     let offset = 0;   // first column shown (the mouse wheel moves it)
     let focusId = null;   // anomaly number of the focused / last focused anomaly: its column is outlined
@@ -2828,6 +2878,14 @@ function qaWindow(){
             if ((rowMs[r.id] = (rowMs[r.id] || 0) + performance.now() - t0) > ROW_BUDGET_MS) rowOff.add(r.id);
         };
         const tryOr = (fn, dflt) => { try { return fn(); } catch (e) { console.warn('[ak] List Check:', e); return dflt; } };
+        // BoxDiff for string root causes: the most common diff among them (ties: the smaller)
+        const isStr = name => /^\s*string\b/i.test(name || '');
+        const strMode = rgbOnly ? null : tryOr(() => {
+            const n = new Map();
+            for (const [num, { d }] of f) if (isStr(causeName(d.rootCauseId))) { const v = (groupN.get(num) || 1) - thermalBoxes(d).regular.length; n.set(v, (n.get(v) || 0) + 1); }
+            let best = null; for (const [v, c] of n) if (best === null || c > n.get(best) || (c === n.get(best) && v < best)) best = v;
+            return best;
+        }, null);
         for (const [num, { d }] of f) {
             const tn = tryOr(() => typeName[d.defectTypeId] || (d.defectTypeId ? 'Type ' + d.defectTypeId : ''), '');
             guard(ra, num, () => ({ text: shortMode ? shortName(tn) : tn, full: tn, style: tint(DEFECT_TYPE_COLOURS[d.defectTypeId]), cls: 'ak-qatxt' }));
@@ -2849,10 +2907,17 @@ function qaWindow(){
             const sg = rgbOnly ? null : tryOr(() => snipGeom(d), null), R = Math.round, none = () => ({ text: 'None', sort: '-1', cls: 'ak-qanum' });
             guard(rl, num, () => sg && sg.refDist !== null ? { text: String(R(sg.refDist)), full: `${R(sg.refDist)}px (ref ${R(sg.ref.x)},${R(sg.ref.y)} to box ${R(sg.near.x)},${R(sg.near.y)})`, sort: String(R(sg.refDist)), cls: 'ak-qanum' } : none());
             guard(rm, num, () => sg && sg.dist !== null ? { text: String(R(sg.dist)), full: `${R(sg.dist)}px (boxes ${R(sg.reg.x)},${R(sg.reg.y)} to centre ${sg.centre.x},${sg.centre.y})`, sort: String(R(sg.dist)), cls: 'ak-qanum' } : none());
-            // box count diff: AutoMap modules in the group - thermal regular boxes. 0 good, negative error, 1+ warning
+            // box count diff: AutoMap modules in the group - thermal regular boxes.
+            //   String root causes (String, String - NIC ...): whole strings, one fixed size per site, so the diff should
+            //   match the other strings: anything other than the strings' most common diff (mode) is a warning.
+            //   Everything else: 0 good, negative error, positive warning.
             guard(rk, num, () => { const ca = groupN.get(num) || 1, ct = tb.regular.length, diff = ca - ct;
                 const c = { text: String(diff), full: `${diff ? 'Mismatch' : 'Match'}: Automap=${ca}, Thermal=${ct}`, cls: 'ak-qanum' };
-                if (diff < 0) { c.err = true; c.style = solid(ERR_COLOUR); c.title = `More thermal boxes than modules in the group (Automap=${ca}, Thermal=${ct})`; }
+                if (isStr(cn)) {
+                    if (strMode !== null && diff !== strMode) { c.warn = true; c.style = solid(WARN_COLOUR); c.title = `String: diff ${diff}, most strings are ${strMode} (Automap=${ca}, Thermal=${ct})`; }
+                    else c.full = `String (usual diff ${strMode}): Automap=${ca}, Thermal=${ct}`;
+                }
+                else if (diff < 0) { c.err = true; c.style = solid(ERR_COLOUR); c.title = `More thermal boxes than modules in the group (Automap=${ca}, Thermal=${ct})`; }
                 else if (diff > 0) { c.warn = true; c.style = solid(WARN_COLOUR); c.title = `Fewer thermal boxes than modules in the group (Automap=${ca}, Thermal=${ct})`; }
                 return c; });
             // QA rules: flag the cells that break one (red; the reason is the cell's tooltip). Each rule on its own too.
@@ -2889,7 +2954,7 @@ function qaWindow(){
             if (!sd) continue;
             for (const [num, v] of vals) {
                 const z = (v - avg) / sd, c = r.cells[num];
-                if (!sdOn || Math.abs(z) <= OUTLIER_SIGMA || c.err || c.warn) continue;   // SD button off: stats only, no warnings
+                if (!sdOn || r.id === 'g' || Math.abs(z) <= OUTLIER_SIGMA || c.err || c.warn) continue;   // SD button off: stats only, no warnings. Age (admin) never warns; By has no stats
                 c.warn = true; c.style = solid(WARN_COLOUR);
                 c.title = (c.title ? c.title + '\n' : '') + `Outlier: ${Math.abs(z).toFixed(1)} SD ${z > 0 ? 'above' : 'below'} the average (${fmt(r.id, avg)})`;
             }
@@ -3163,7 +3228,7 @@ function qaWindow(){
               <button type="button" data-act="short" title="Shorthand names (HS, MHC, Arb ...) and narrower columns. Hover a cell for the full name">ab</button>
               <button type="button" data-act="heat" title="Colour number cells per row: lowest green, highest violet (error cells stay red)"><i class="fa fa-tint"></i></button>
               <button type="button" data-act="thinfilm" title="Thin film site: Hot Spot / Multiple Hot Cells minimum gradient 3 (not 4). Saved for this survey">TF</button>
-              <button type="button" data-act="sd" title="SD warnings: amber when a value is over 3 SD from its row average">SD</button>
+              <button type="button" data-act="sd" title="SD (σ) warnings: amber when a value is over 3 SD from its row average">σ</button>
               <button type="button" data-act="errsonly" title="Only anomalies with an error (red) or warning (amber) still open. Cells marked okay (green) don't count"><i class="fa fa-exclamation"></i></button>
               <button type="button" data-act="hidefilt" title="Hide anomalies the filters leave out (shown dimmed when off)"><i class="fa fa-filter"></i></button>
             </div>
@@ -3335,6 +3400,30 @@ function qaWindow(){
             const i = visCols().findIndex(c => c.id === focusId);   // new order: keep the focused anomaly in its place
             if (i >= 0) offset = Math.max(0, i - 1);
             render();
+        });
+        // drag a row label up / down to reorder the rows: it swaps with each row it passes. Saved. (A drag isn't a click.)
+        let rowDrag = null;
+        box.querySelector('.ak-qagrid').addEventListener('mousedown', e => {
+            const th = e.target.closest('tbody tr[data-row] > th:not(.ak-qasort)');
+            if (e.button || !th || e.target.closest('.ak-qacoll, .ak-qaexp')) return;
+            e.preventDefault();   // no text selection while dragging
+            rowDrag = { id: th.parentElement.dataset.row, y: e.clientY, on: false };
+        });
+        addEventListener('mousemove', e => {
+            if (!rowDrag) return;
+            if (!rowDrag.on) { if (Math.abs(e.clientY - rowDrag.y) < 5) return; rowDrag.on = true; document.body.style.cursor = 'grabbing'; }
+            const tr = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.ak-qagrid tbody tr[data-row]');
+            const to = tr?.dataset.row; if (!to || to === rowDrag.id) return;
+            const a = model.rows.findIndex(r => r.id === rowDrag.id), b = model.rows.findIndex(r => r.id === to);
+            if (a < 0 || b < 0) return;
+            model.rows.splice(b, 0, model.rows.splice(a, 1)[0]);
+            try { localStorage.setItem(ROW_ORDER_KEY, JSON.stringify(model.rows.map(r => r.id))); } catch (_) {}
+            render();
+        });
+        addEventListener('mouseup', () => {
+            if (!rowDrag) return;
+            if (rowDrag.on) { document.body.style.cursor = ''; addEventListener('click', ev => ev.stopPropagation(), { capture: true, once: true }); }   // no jump-to-error after a drag
+            rowDrag = null;
         });
         box.querySelector('.ak-qagrid').addEventListener('click', e => {
             const th = e.target.closest('tbody tr[data-row] > th.ak-err, tbody tr[data-row] > th.ak-warn');
@@ -3976,7 +4065,6 @@ function infoPopup(){
             ['fa-paint-brush', '1 · Defect type: the page colours (default)'],
             ['fa-leaf', '2 · Root cause: colours spread per site'],
             ['fa-clock-o', '3 · Modification age: red = oldest, cyan = newest, blink = latest'],
-            ['T / R', 'While the list is open: map shows type / root cause colours'],
         ]],
         ['Anomaly panel', [
             ['fa-th', 'Block move'],
