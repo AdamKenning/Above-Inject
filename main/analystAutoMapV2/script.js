@@ -1,4 +1,4 @@
-const VERSION = "4.2.0";
+const VERSION = "4.2.1";
 
 function extra2(){
 // =====================================================================
@@ -492,15 +492,14 @@ select#selectedZone option { background: #fff; color: #444; }
 #selectedZone + .select2-container .select2-selection__rendered { line-height: 26px; color: #444; }
 /* dark mode: the navbar is inverted, so the light box above already shows dark there */
 body.anomaly-darkmode select#selectedZone option { background: #1f1f1f; color: #e5e5e5; }
-/* loading veil (zone change / All Zones): page blurred, progress bar on top */
+/* loading veil (zone change / All Zones): page blurred, spinner on top */
 .ak-veil { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,.25); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity .2s; }
 .ak-veil.ak-on { opacity: 1; pointer-events: auto; }
-.ak-veil-box { min-width: 280px; padding: 12px 16px; border-radius: 6px; background: #fff; color: #222; box-shadow: 0 4px 24px rgba(0,0,0,.35); font: 13px Arial, sans-serif; }
-.ak-veil-t { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 8px; }
-.ak-veil-bar { height: 8px; border-radius: 4px; background: #ddd; overflow: hidden; }
-.ak-veil-bar i { display: block; height: 100%; width: 0; background: #3498db; transition: width .2s; }
-body.anomaly-darkmode .ak-veil-box { background: #1e1e1e; color: #e5e5e5; } body.anomaly-darkmode .ak-veil-bar { background: #333; } body.anomaly-darkmode .ak-veil-bar i { background: #cb6724; }
+.ak-veil-box { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-radius: 6px; background: #fff; color: #222; box-shadow: 0 4px 24px rgba(0,0,0,.35); font: 700 13px Arial, sans-serif; }
+.ak-veil-spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #ddd; border-top-color: #3498db; animation: ak-veil-spin .8s linear infinite; }
+@keyframes ak-veil-spin { to { transform: rotate(360deg); } }
+body.anomaly-darkmode .ak-veil-box { background: #1e1e1e; color: #e5e5e5; } body.anomaly-darkmode .ak-veil-spin { border-color: #333; border-top-color: #cb6724; }
 /* Layers list: our extra pane switches sit under the page's layers, in its own row style */
 .ak-panes .layer-option { white-space: nowrap; }
 .layers-list .ak-lgrp { font-weight: bold; font-size: 12px; opacity: .7; margin: 6px 0 2px; }
@@ -2645,58 +2644,34 @@ loadVeil();
 // Loading veil: while the page fetches the site data (getDataForBounds: zone change, All Zones) the page is blurred with
 //   a progress bar, and comes back as soon as that data has been taken in by the page (the electrical hierarchy keeps
 //   loading in the background: it's only needed for the hierarchy views).
-//   Most of the wait is the server preparing the data (no bytes arrive), so the bar runs on time: how long the last load
-//   of the same kind took (zone / All Zones), eased so it never quite stops, then 100% when done.
+//   Shows a spinner: most of the wait is the server preparing the data, so there is no real progress to show.
 // =====================================================================
 function loadVeil(){
     const WATCH = /\/analystAutoMapV2\/getDataForBounds\.php/;
     const SHOW_AFTER_MS = 300;   // quick loads: no veil at all
-    const DUR_KEY = 'akLoadMs', DEFAULT_MS = { zone: 2000, all: 7000 };
-    let durs = {}; try { durs = JSON.parse(localStorage.getItem(DUR_KEY) || '{}'); } catch (_) {}
-    const kindOf = url => /bounds%5B%5D=-180|bounds\[\]=-180/.test(url) ? 'all' : 'zone';
-    let job = null, veil = null, showTimer = null, tick = null;
+    let job = null, veil = null, showTimer = null;
 
-    function el(){
-        if (veil) return veil;
-        veil = document.createElement('div'); veil.className = 'ak-veil';
-        veil.innerHTML = '<div class="ak-veil-box"><div class="ak-veil-t">Loading site data… <span>0%</span></div><div class="ak-veil-bar"><i></i></div></div>';
-        document.body.appendChild(veil); return veil;
-    }
-    const setPct = p => { if (!veil) return; veil.querySelector('.ak-veil-t span').textContent = p + '%'; veil.querySelector('.ak-veil-bar i').style.width = p + '%'; };
-    // elapsed / expected, eased: about 90% at the expected time, then creeping towards 99% if it runs long
-    const progress = () => { const t = (performance.now() - job.t0) / job.expect; return Math.min(99, Math.floor(t < 1 ? t * 90 : 90 + 9 * (1 - Math.exp(-(t - 1) * 2)))); };
     function show(){
         showTimer = null; if (!job) return;
-        el(); setPct(progress()); veil.classList.add('ak-on');
-        tick = setInterval(() => job && setPct(progress()), 100);
+        if (!veil) {
+            veil = document.createElement('div'); veil.className = 'ak-veil';
+            veil.innerHTML = '<div class="ak-veil-box"><i class="ak-veil-spin"></i>Loading site data…</div>';
+            document.body.appendChild(veil);
+        }
+        veil.classList.add('ak-on');
     }
-    function hide(){
-        clearTimeout(showTimer); showTimer = null; clearInterval(tick); tick = null;
-        if (veil?.classList.contains('ak-on')) { setPct(100); setTimeout(() => veil.classList.remove('ak-on'), 120); }
-    }
+    function hide(){ clearTimeout(showTimer); showTimer = null; veil?.classList.remove('ak-on'); }
 
     const XHR = W.XMLHttpRequest?.prototype; if (!XHR || XHR._akVeil) return; XHR._akVeil = true;
     const open = XHR.open, send = XHR.send;
     XHR.open = function(method, url){ this._akUrl = String(url || ''); return open.apply(this, arguments); };
     XHR.send = function(){
         if (WATCH.test(this._akUrl)) {
-            // expected time: this exact load before (survey + zone bounds), else this survey's last load of the kind, else
-            // the last load of the kind on any site, else the default
-            const kind = kindOf(this._akUrl), sv = (location.search.match(/surveyId=(\d+)/) || [])[1] || '';
-            const bounds = (this._akUrl.match(/bounds[^&]*=[^&]*(&bounds[^&]*=[^&]*)*/) || [''])[0];
-            const keys = [`${sv}|${kind}|${bounds}`, `${sv}|${kind}`, kind];
-            const me = { t0: performance.now(), keys, expect: keys.map(k => durs[k]).find(Boolean) || DEFAULT_MS[kind] };
-            job = me;
+            const me = {}; job = me;
             if (!showTimer && !veil?.classList.contains('ak-on')) showTimer = setTimeout(show, SHOW_AFTER_MS);
             // loadend comes after the page's own load handler (which takes the data in); one frame later it's drawn
             this.addEventListener('loadend', () => requestAnimationFrame(() => requestAnimationFrame(() => {
                 if (job !== me) return;   // a newer load took over
-                if (this.status === 200) {
-                    const ms = Math.round(performance.now() - me.t0);
-                    for (const k of me.keys) { delete durs[k]; durs[k] = ms; }   // re-added = newest
-                    const ks = Object.keys(durs); for (const k of ks.slice(0, Math.max(0, ks.length - 300))) delete durs[k];   // keep the newest 300
-                    try { localStorage.setItem(DUR_KEY, JSON.stringify(durs)); } catch (_) {}
-                }
                 job = null; hide();
             })));
         }
