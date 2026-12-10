@@ -1,4 +1,4 @@
-const VERSION = "4.3.0";
+const VERSION = "4.3.1";
 
 function extra2(){
 // =====================================================================
@@ -148,12 +148,71 @@ function akSpin(btn){
     i.classList.remove('ak-spin'); void i.offsetWidth; i.classList.add('ak-spin');
     i.addEventListener('animationend', () => i.classList.remove('ak-spin'), { once: true });
 }
+// the biggest MAXIMAL empty rectangles inside `area` (overlay px) that overlap none of `blocks`: each one can't
+// grow in any direction without hitting a window or the edge. They may overlap each other (an L-shaped gap is two
+// rectangles sharing the corner). Too thin to be useful (under MIN_SIDE px either way) is skipped.
+// Few windows, so every candidate made from the edges of the area and the windows is tried.
+const MIN_SIDE = 80;
+const ALIGN_TOL = 12;   // px: window edges closer than this count as lined up
+function cluster(vals){   // value -> the middle of its group of values within ALIGN_TOL of each other
+    const v = [...new Set(vals)].sort((a, b) => a - b), rep = new Map();
+    for (let i = 0; i < v.length;) {
+        let j = i; while (j + 1 < v.length && v[j + 1] - v[j] <= ALIGN_TOL) j++;
+        const mid = (v[i] + v[j]) / 2;
+        for (let k = i; k <= j; k++) rep.set(v[k], mid);
+        i = j + 1;
+    }
+    return x => rep.get(x) ?? x;
+}
+function freeRects(area, blocks, n){
+    // edges within ALIGN_TOL px of each other count as the same line (windows a few px off still line up),
+    // so tiny steps don't split a free area into near-identical slivers
+    const snapX = cluster([area.x0, area.x1, ...blocks.flatMap(b => [b.x0, b.x1])]), snapY = cluster([area.y0, area.y1, ...blocks.flatMap(b => [b.y0, b.y1])]);
+    area = { x0: snapX(area.x0), x1: snapX(area.x1), y0: snapY(area.y0), y1: snapY(area.y1) };
+    blocks = blocks.map(b => ({ x0: snapX(b.x0), x1: snapX(b.x1), y0: snapY(b.y0), y1: snapY(b.y1) }));
+    const xs = [...new Set([area.x0, area.x1, ...blocks.flatMap(b => [b.x0, b.x1])])].filter(v => v >= area.x0 && v <= area.x1).sort((a, b) => a - b);
+    const ys = [...new Set([area.y0, area.y1, ...blocks.flatMap(b => [b.y0, b.y1])])].filter(v => v >= area.y0 && v <= area.y1).sort((a, b) => a - b);
+    const free = (i, j, k, l) => i >= 0 && j < xs.length && k >= 0 && l < ys.length
+        && !blocks.some(b => b.x0 < xs[j] && b.x1 > xs[i] && b.y0 < ys[l] && b.y1 > ys[k]);
+    const all = [];
+    for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++)
+        for (let k = 0; k < ys.length; k++) for (let l = k + 1; l < ys.length; l++) {
+            if (!free(i, j, k, l)) continue;
+            // maximal: every side is stopped by a window or the edge
+            if (free(i - 1, j, k, l) || free(i, j + 1, k, l) || free(i, j, k - 1, l) || free(i, j, k, l + 1)) continue;
+            const r = { x0: xs[i], x1: xs[j], y0: ys[k], y1: ys[l] };
+            if (r.x1 - r.x0 < MIN_SIDE || r.y1 - r.y0 < MIN_SIDE) continue;
+            r.a = (r.x1 - r.x0) * (r.y1 - r.y0); all.push(r);
+        }
+    return all.sort((p, q) => q.a - p.a).slice(0, n);
+}
+
+// toasts all look the same. Where (worked out again for every toast): top centre (under the navbar), else bottom
+// centre, else screen centre - the first where the toast plus TOAST_BUF px clears every window / navbar / map control.
+// If all three are covered: the middle of the biggest empty stretch of the screen (as the magnet's suggested spots).
+const TOAST_BLOCKS = '.ak-panel, .ak-imgs, .ak-tools, .ak-qaw, .ak-fpick, #navigation, .leaflet-control-container .leaflet-control';
+const TOAST_BUF = 12, TOAST_EDGE = 16;   // px: clearance round the toast / gap from the navbar and the bottom edge
+function toastSpot(w = 0, h = 0){
+    const vw = innerWidth, vh = innerHeight, blocks = [];
+    for (const el of document.querySelectorAll(TOAST_BLOCKS)) {
+        if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height) blocks.push({ x0: Math.max(0, r.left), x1: Math.min(vw, r.right), y0: Math.max(0, r.top), y1: Math.min(vh, r.bottom) });
+    }
+    const navB = document.getElementById('navigation')?.getBoundingClientRect().bottom || 0;
+    const clear = p => !blocks.some(b => b.x0 < p.x + w / 2 + TOAST_BUF && b.x1 > p.x - w / 2 - TOAST_BUF && b.y0 < p.y + h / 2 + TOAST_BUF && b.y1 > p.y - h / 2 - TOAST_BUF);
+    const tries = [{ x: vw / 2, y: navB + TOAST_EDGE + h / 2 }, { x: vw / 2, y: vh - TOAST_EDGE - 24 - h / 2 }, { x: vw / 2, y: vh / 2 }];
+    const ok = tries.find(clear); if (ok) return ok;
+    const best = freeRects({ x0: 0, x1: vw, y0: 0, y1: vh }, blocks.filter(b => b.x1 > b.x0 && b.y1 > b.y0), 1)[0];
+    return best ? { x: (best.x0 + best.x1) / 2, y: (best.y0 + best.y1) / 2 } : { x: vw / 2, y: vh - 60 };
+}
 function makeToast(cls, ms){
     let el = null, timer = null;
     return (msg, bg) => {
-        if (!el) { el = document.createElement('div'); el.className = 'ak-toast ' + cls; document.body.appendChild(el); }
+        if (!el) { el = document.createElement('div'); el.className = 'ak-toast'; document.body.appendChild(el); }   // (cls: old placement names, unused)
         el.textContent = msg;
         el.style.background = bg || '';
+        try { const p = toastSpot(el.offsetWidth, el.offsetHeight); el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; } catch (_) {}
         el.classList.add('show');
         clearTimeout(timer);
         timer = setTimeout(() => el.classList.remove('show'), ms);
@@ -477,6 +536,8 @@ body.ak-age .leaflet-sgDefect-pane path { fill-opacity: .95; }
 /* age mode: newest module per zone blinks for a few seconds */
 @keyframes ak-blink { 0%, 100% { fill-opacity: .95; stroke-width: 2px; } 50% { fill-opacity: .1; stroke-width: 5px; } }
 body.ak-age .leaflet-sgDefect-pane path.ak-newest { animation: ak-blink .6s ease-in-out 6; }
+body.ak-age .leaflet-sgDefect-pane path.ak-lo { stroke: #ff0000 !important; stroke-opacity: 1 !important; stroke-width: var(--ak-multi-w, 2px); }   /* row colouring: lowest */
+body.ak-age .leaflet-sgDefect-pane path.ak-hi { stroke: #00e5ff !important; stroke-opacity: 1 !important; stroke-width: var(--ak-multi-w, 2px); }   /* highest */
 .leaflet-sgDefect-pane path.ak-dim { opacity: .15; }                    /* defect filter: not selected */
 /* filter list hover preview: everything dark except the hovered entry's matches (shown even if filtered out) */
 body.ak-preview .leaflet-sgDefect-pane path { opacity: .12; }
@@ -900,6 +961,9 @@ body.anomaly-darkmode .ak-tools .module-counter-icon { filter: invert(.9); }
   background: var(--btn); border: 1px solid var(--btn-line); border-radius: 3px; color: var(--btn-fg) !important; user-select: none; }
 .ak-tools.ak-h .ak-tlayout button { flex: 1 1 0; text-align: center; padding: 3px 4px !important; }   /* side by side: equal widths (column: natural height) */
 .ak-tlayout button:hover { background: var(--btn-hover); }
+.ak-layoutghost { position: fixed; z-index: 2147483600; margin: 0; padding: 3px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; box-sizing: border-box;
+  font: 700 12px/1.2 Arial,sans-serif; text-align: left; color: #e67e22; background: rgba(230,126,34,.18); border: 2px dashed #e67e22; border-radius: 4px; }
+.ak-layoutghost:hover { background: rgba(230,126,34,.3); }   /* stand-in Layout button where it was clicked (orange, like the drag ghost) */
 .ak-tlayout button.ak-empty { opacity: .6; }
 /* drag resistance: where the window would be if it weren't stopped at another window's edge (fades in fast, out slower) */
 .ak-dragghost { position: fixed; z-index: 2147482000; pointer-events: none; box-sizing: border-box; border: 2px dashed #e67e22;
@@ -1053,11 +1117,10 @@ body.anomaly-darkmode .ak-qaw { --qasdot: #000; }
 .ak-qaerrup.ak-warn:hover path, .ak-qaerrdn.ak-warn:hover path { fill: #FFA000; }
 .ak-qaerrup::before, .ak-qaerrdn::before { content: ""; position: absolute; inset: -12px -14px -12px -14px; }   /* easier to click */
 /* ================= toasts ================= */
-.ak-toast { position: fixed; left: 50%; pointer-events: none; color: #fff; background: rgba(0,0,0,.75);
+.ak-toast { position: fixed; pointer-events: none; color: #fff; background: rgba(0,0,0,.75); transform: translate(-50%,-50%); z-index: 1000003; max-width: 80vw;
+  font: 600 14px/1.3 Arial,sans-serif;
   border-radius: 6px; padding: 8px 16px; opacity: 0; transition: opacity .15s ease; text-align: center; }
 .ak-toast.show { opacity: 1; }
-.ak-toast-bottom { bottom: 40px; transform: translateX(-50%); z-index: 1000003; max-width: 80vw; font: 600 14px/1.3 Arial,sans-serif; }
-.ak-toast-center { top: 50%; transform: translate(-50%,-50%); z-index: 1000000; font: 600 22px/1 Arial,sans-serif; background: rgba(0,0,0,.65); }
 
 /* ================= block move ================= */
 .ak-block-anchor, .ak-block-anchor * { cursor: ${svgCursor(ICON.anchor, 14, 14)} !important; }
@@ -1087,12 +1150,8 @@ body.anomaly-darkmode .ak-qaw { --qasdot: #000; }
 #ak-info table { border-collapse: collapse; width: 100%; }
 #ak-info td { padding: 2px 6px; vertical-align: top; }
 #ak-info td:first-child { white-space: nowrap; width: 1%; }
-#ak-info kbd, #ak-info-hint kbd { display: inline-block; min-width: 18px; text-align: center; padding: 1px 5px; border: 1px solid #bbb;
+#ak-info kbd { display: inline-block; min-width: 18px; text-align: center; padding: 1px 5px; border: 1px solid #bbb;
   border-bottom-width: 2px; border-radius: 3px; background: #f6f6f6; font: 600 11px/1.4 Arial,sans-serif; color: #333; }
-#ak-info-hint { position: fixed; top: 12px; left: 50%; transform: translate(-50%,-8px); z-index: 1000001; pointer-events: none;
-  padding: 5px 12px; border-radius: 14px; background: rgba(0,0,0,.65); color: #fff; font: 12px/1.4 Arial,sans-serif;
-  opacity: 0; transition: opacity .3s ease, transform .3s ease; }
-#ak-info-hint.show { opacity: 1; transform: translate(-50%,0); }
 /* K: keybind labels on their buttons */
 .ak-keyhint { position: fixed; z-index: 1000002; transform: translate(-70%,-45%); pointer-events: none; padding: 0 4px; min-width: 14px;
   text-align: center; font: 700 10px/15px Arial,sans-serif; color: #fff; background: #3498db; border-radius: 3px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
@@ -1187,6 +1246,13 @@ function keybinds(){
     });
 }
 keybinds();
+
+// on page load: a short reminder of the two help keys, once the anomaly panel is up
+whenReady(() => {
+    if (!document.querySelector('.ak-panel')) return false;
+    setTimeout(() => makeToast('ak-toast-bottom', 6000)('Press I for Info, K for keybinds'), 1500);
+    return true;
+}, 300, 60000);
 
 
 // =====================================================================
@@ -2463,14 +2529,40 @@ function windowLayouts(host){
         return diffs;
     }
 
+    // stand-in button: after a layout change moves the Layout button away, a see-through copy stays where it was clicked
+    // (in front of everything), so you can keep clicking through layouts without chasing the button. Clicking the copy
+    // = clicking the real one. It's put down on the click (so it's under the mouse) and stays until the mouse leaves it;
+    // if the new layout puts the real button back in the same place, it isn't needed and goes.
+    let ghost = null, ghostAt = null;
+    const dropGhost = () => { ghost?.remove(); ghost = null; ghostAt = null; };
+    function showGhost(){
+        if (!ghost) {
+            ghost = document.createElement('button'); ghost.type = 'button'; ghost.className = 'ak-layoutghost';
+            ghost.addEventListener('click', e => { e.stopPropagation(); cyc.click(); });
+            ghost.addEventListener('mouseleave', dropGhost);
+            document.body.appendChild(ghost);
+            Object.assign(ghost.style, { left: ghostAt.left + 'px', top: ghostAt.top + 'px', width: ghostAt.width + 'px', height: ghostAt.height + 'px' });
+        }
+        ghost.textContent = cyc.textContent; ghost.title = cyc.title;
+    }
+    function checkGhost(){   // after the windows have moved: real button back under it -> not needed
+        if (!ghostAt) return;
+        const r = cyc.getBoundingClientRect();
+        if (Math.abs(r.left - ghostAt.left) < 2 && Math.abs(r.top - ghostAt.top) < 2) dropGhost();
+        else showGhost();   // text of the new layout
+    }
     cyc.addEventListener('click', () => {
+        if (!ghostAt) { const r = cyc.getBoundingClientRect(); ghostAt = { left: r.left, top: r.top, width: r.width, height: r.height }; }   // the spot it was clicked at
+        setTimeout(() => requestAnimationFrame(checkGhost), 200);
         // always step 1 -> 2 -> 3 -> 1; a saved slot is applied, an empty one changes nothing
         cur = cur % N + 1; localStorage.setItem(CUR_KEY, String(cur)); label();
+        showGhost();   // right away, under the mouse
         const s = slots[cur - 1];
         if (!s) { toast(`Layout ${NAMES[cur - 1]} is empty - arrange the windows, then Overwrite Layout`); return; }
         apply(s);
         const d = mismatch(s);
-        toast(`Layout ${NAMES[cur - 1]}` + (d.length ? ` - saved at ${d.join(', ')}: things may not line up` : ''), d.length ? RED : undefined);
+        // no toast for a plain change (you see the windows move); only the warning when it was saved at another screen size / zoom
+        if (d.length) toast(`Layout ${NAMES[cur - 1]} - saved at ${d.join(', ')}: things may not line up`, RED);
     });
     save.addEventListener('click', () => {
         slots[cur - 1] = snapshot();
@@ -4190,10 +4282,6 @@ compass();
 // Info popup: the (i) button in the anomaly panel toggles a quick overview of the injected features
 // =====================================================================
 function infoPopup(){
-    // ---- settings ----
-    const HINT_MS = 2000;    // how long the hint stays on screen after load
-    const HINT_DELAY = 1000; // wait a moment so it doesn't fight with the page loading
-    // ------------------
 
     const label = id => id.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, c => c.toUpperCase());
     const COLS = [[0, 3], [3, 5], [5, 8]];   // section ranges per column: Keybinds Map Filters / Appearance Panel / Images List Check Map tools
@@ -4224,7 +4312,6 @@ function infoPopup(){
             ['fa-long-arrow-right', 'Frame order lines: green = next frame, grey = same frame, blue = group'],
             ['Z', 'Colouring: Z switches defect type / root cause (panel button shows the current mode)'],
             ['fa-list', 'Hold Z, type a List Check row number, let go: colour by that row (Z1 type, Z2 root cause, Z7 age ...; full list on the button tooltip). Numbers: red = lowest, cyan = highest, blink = lowest / highest; Modified By: a colour each'],
-            ['fa-clock-o', 'Z7 Age: red = oldest, cyan = newest, blink = latest'],
             ['fa-leaf', 'Root cause: colours spread per site'],
         ]],
         ['Anomaly panel', [
@@ -4245,6 +4332,7 @@ function infoPopup(){
             ['fa-trash', 'Always reload images (off: only when modified)'],
             ['fa-forward', 'Preload the next / previous 5 anomalies (faster Q / E)'],
             ['fa-adjust', 'Fade between images'],
+            ['fa-arrows-alt', 'Measure box drift: scales the drawn measure box out from the image centre to line up with the image (− / +, Default = width / (width − 18)), per survey'],
             ['fa-search-plus', 'Zoom both images to the boxes (A); corner arrows = gap to each edge, red pair = off-centre'],
             ['fa-crosshairs', 'Box centres on the thermal image: R = ref box to nearest box, S = boxes to image centre'],
             ['Frame label', 'Frame source: database or a file-name block (shakes when unknown)'],
@@ -4263,7 +4351,7 @@ function infoPopup(){
         ]],
     ];
 
-    let box = null, hint = null;
+    let box = null;
 
     function build(){
         box = document.createElement('div');
@@ -4283,26 +4371,10 @@ function infoPopup(){
         box.addEventListener('mousedown', e => { if (e.target === box || e.target.classList.contains('ak-info-x')) hide(); });
         document.body.appendChild(box);
     }
-    function show(){ hideHint(); if (!box) build(); box.style.display = 'flex'; }
+    function show(){ if (!box) build(); box.style.display = 'flex'; }
     function hide(){ if (box) box.style.display = 'none'; }
     const isOpen = () => box && box.style.display !== 'none';
 
-    // small reminder after load
-    function showHint(){
-        hint = document.createElement('div');
-        hint.id = 'ak-info-hint';
-        hint.innerHTML = 'Press <kbd>I</kbd> or click <i class="fa fa-info"></i> for Above.D.Inject info';
-        document.body.appendChild(hint);
-        requestAnimationFrame(() => hint.classList.add('show'));
-        setTimeout(hideHint, HINT_MS);
-    }
-    function hideHint(){
-        if (!hint) return;
-        const h = hint; hint = null;
-        h.classList.remove('show');
-        setTimeout(() => h.remove(), 400);
-    }
-    setTimeout(showHint, HINT_DELAY);
 
     // opened from the (i) button in the anomaly panel or the I key; Esc closes
     document.addEventListener('keydown', e => {
@@ -4512,44 +4584,6 @@ function flyByAnchor(){
         svg.append(...recs.map(r => r.g), pLine, line, pRing, pDot, ring, dot, ...recs.flatMap(r => [r.ring, r.dot]), pLabel, cLabel, ...recs.map(r => r.lbl));
         ov.appendChild(svg); document.body.appendChild(ov);
 
-        // the biggest MAXIMAL empty rectangles inside `area` (overlay px) that overlap none of `blocks`: each one can't
-        // grow in any direction without hitting a window or the edge. They may overlap each other (an L-shaped gap is two
-        // rectangles sharing the corner). Too thin to be useful (under MIN_SIDE px either way) is skipped.
-        // Few windows, so every candidate made from the edges of the area and the windows is tried.
-        const MIN_SIDE = 80;
-        const ALIGN_TOL = 12;   // px: window edges closer than this count as lined up
-        function cluster(vals){   // value -> the middle of its group of values within ALIGN_TOL of each other
-            const v = [...new Set(vals)].sort((a, b) => a - b), rep = new Map();
-            for (let i = 0; i < v.length;) {
-                let j = i; while (j + 1 < v.length && v[j + 1] - v[j] <= ALIGN_TOL) j++;
-                const mid = (v[i] + v[j]) / 2;
-                for (let k = i; k <= j; k++) rep.set(v[k], mid);
-                i = j + 1;
-            }
-            return x => rep.get(x) ?? x;
-        }
-        function freeRects(area, blocks, n){
-            // edges within ALIGN_TOL px of each other count as the same line (windows a few px off still line up),
-            // so tiny steps don't split a free area into near-identical slivers
-            const snapX = cluster([area.x0, area.x1, ...blocks.flatMap(b => [b.x0, b.x1])]), snapY = cluster([area.y0, area.y1, ...blocks.flatMap(b => [b.y0, b.y1])]);
-            area = { x0: snapX(area.x0), x1: snapX(area.x1), y0: snapY(area.y0), y1: snapY(area.y1) };
-            blocks = blocks.map(b => ({ x0: snapX(b.x0), x1: snapX(b.x1), y0: snapY(b.y0), y1: snapY(b.y1) }));
-            const xs = [...new Set([area.x0, area.x1, ...blocks.flatMap(b => [b.x0, b.x1])])].filter(v => v >= area.x0 && v <= area.x1).sort((a, b) => a - b);
-            const ys = [...new Set([area.y0, area.y1, ...blocks.flatMap(b => [b.y0, b.y1])])].filter(v => v >= area.y0 && v <= area.y1).sort((a, b) => a - b);
-            const free = (i, j, k, l) => i >= 0 && j < xs.length && k >= 0 && l < ys.length
-                && !blocks.some(b => b.x0 < xs[j] && b.x1 > xs[i] && b.y0 < ys[l] && b.y1 > ys[k]);
-            const all = [];
-            for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++)
-                for (let k = 0; k < ys.length; k++) for (let l = k + 1; l < ys.length; l++) {
-                    if (!free(i, j, k, l)) continue;
-                    // maximal: every side is stopped by a window or the edge
-                    if (free(i - 1, j, k, l) || free(i, j + 1, k, l) || free(i, j, k - 1, l) || free(i, j, k, l + 1)) continue;
-                    const r = { x0: xs[i], x1: xs[j], y0: ys[k], y1: ys[l] };
-                    if (r.x1 - r.x0 < MIN_SIDE || r.y1 - r.y0 < MIN_SIDE) continue;
-                    r.a = (r.x1 - r.x0) * (r.y1 - r.y0); all.push(r);
-                }
-            return all.sort((p, q) => q.a - p.a).slice(0, n);
-        }
 
         // recommended boxes: always shown faint; hovered = bright outline + corner dots + lines to the middle (soft fade)
         let recRGB = '255,255,255';
@@ -5505,9 +5539,10 @@ function causePalette(names){
 function causeColours(){
     const KEY = 'akColourMode';
     // age scale like star colours: old = red/orange -> magenta -> blue -> cyan = new (skips yellow / white, visible in light mode)
-    const HUE_OLD = 25, HUE_NEW = 190 - 360;   // hue runs 25 -> 0 -> 300 -> 190, i.e. the long way round, away from yellow/green
+    const HUE_OLD = 0, HUE_NEW = 190 - 360;   // hue runs 0 (red) -> 300 -> 190 (cyan), i.e. the long way round, away from yellow/green
     let mode = localStorage.getItem(KEY) || (localStorage.getItem('akCauseColours') === 'true' ? 'cause' : 'off');
-    let on = mode !== 'off', colourOf = new WeakMap(), palette = {}, timer = null, extremes = [];
+    if (mode === 'modified') mode = 'row:g';   // the old age mode is now just List Check row Z7 (Age)
+    let on = mode !== 'off', colourOf = new WeakMap(), palette = {}, timer = null, extremes = [], loL = [], hiL = [];   // row modes: lowest / highest modules (outlined)
     const TEXT_ROWS = new Set(['h']);   // List Check rows coloured by hashed text, not by value
     const heat = t => {   // 0 = old .. 1 = new
         const h = HUE_OLD + (HUE_NEW - HUE_OLD) * Math.max(0, Math.min(1, t));
@@ -5518,7 +5553,7 @@ function causeColours(){
     // palette from the causes used on this site, then layer -> colour of its (first) anomaly's cause
     function index(){
         const all = pageDefects();
-        colourOf = new WeakMap(); extremes = [];
+        colourOf = new WeakMap(); extremes = []; loL = []; hiL = [];
         if (mode.startsWith('row:')) {
             // a List Check row: numbers ranked lowest red -> highest cyan (like age); text (By) gets spread-out hashed colours
             const rid = mode.slice(4), r = W.akQA?.row?.(rid);
@@ -5544,7 +5579,7 @@ function causeColours(){
                 colourOf.set(layer, heat(rank.get(x)));
                 keep(lo, zone, x, layer, (a, b) => a < b); keep(hi, zone, x, layer, (a, b) => a > b);
             }
-            extremes = [...lo.values(), ...hi.values()].flatMap(x => x.layers);
+            loL = [...lo.values()].flatMap(x => x.layers); hiL = [...hi.values()].flatMap(x => x.layers); extremes = [...loL, ...hiL];
         } else if (mode === 'cause') {
             palette = causePalette(all.map(e => causeName(e.defect.rootCauseId)));
             for (const e of all) if (!colourOf.has(e.layer)) colourOf.set(e.layer, palette[causeName(e.defect.rootCauseId)]);
@@ -5563,6 +5598,9 @@ function causeColours(){
             if (on) e.layer.setStyle({});                                  // patched setStyle swaps the colour in
             else sg?.updateModuleStyle ? sg.updateModuleStyle(e.module) : e.layer.setStyle({});   // page's own type colour back
         }
+        // row modes: lowest = red outline, highest = cyan outline (like the page's red multi-anomaly outline)
+        for (const p of document.querySelectorAll('path.ak-lo, path.ak-hi')) p.classList.remove('ak-lo', 'ak-hi');
+        if (on && mode.startsWith('row:')) { for (const l of loL) l._path?.classList.add('ak-lo'); for (const l of hiL) l._path?.classList.add('ak-hi'); }
     }
     // age mode: briefly blink the most recently modified module of each zone ("where you left off")
     function blink(layers){
@@ -5632,9 +5670,8 @@ function causeColours(){
     const MODES = [
         { id: 'off',      icon: 'fa-paint-brush', name: 'defect type' },
         { id: 'cause',    icon: 'fa-leaf',        name: 'root cause' },
-        { id: 'modified', icon: 'fa-clock-o',     name: 'modification age: older = red, newer = cyan, blinking = newest' },
     ];
-    const ROW_MODE = { a: 'off', b: 'cause', g: 'modified' };   // rows that already have their own colouring
+    const ROW_MODE = { a: 'off', b: 'cause' };   // rows that already have their own colouring
     const rowLabel = id => W.akQA?.model?.().rows.find(r => r.id === id)?.label || id;
     const cycleToast = makeToast('ak-toast-bottom', 1600);
     const curMode = () => MODES.find(x => x.id === mode)
