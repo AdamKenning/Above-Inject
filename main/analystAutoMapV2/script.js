@@ -1,4 +1,4 @@
-const VERSION = "4.2.1";
+const VERSION = "4.3.0";
 
 function extra2(){
 // =====================================================================
@@ -28,9 +28,9 @@ const DEFECT_TYPE_COLOURS = {1:"#9400D3",2:"#6B7280",3:"#1F2937",4:"#DC2626",5:"
 const KEYBINDS = { s: 'Save', d: 'Delete', r: 'OpenCause', t: 'OpenType', f: 'Edit', x: 'Move', c: 'GroupMove', q: 'PrevAnomaly', e: 'NextAnomaly', tab: 'CycleDefect', k: 'ShowKeys', z: 'ColourCycle', w: 'ToggleLayer' };
 // display names; PrevAnomaly / NextAnomaly / CycleDefect are ours (no page button)
 const KEY_LABELS = { Edit: 'Fix (Edit)', GroupMove: 'Group Move', PrevAnomaly: 'Previous anomaly (List Check order)', NextAnomaly: 'Next anomaly (List Check order)',
-    CycleDefect: 'Cycle defects on this module', OpenCause: 'Root cause (then number, S)', OpenType: 'Defect type (then number, S)', ShowKeys: 'Show keybinds on screen', ColourCycle: 'Cycle colouring', ToggleLayer: 'Toggle the last switched map layer' };
+    CycleDefect: 'Cycle defects on this module', OpenCause: 'Root cause (then number, S)', OpenType: 'Defect type (then number, S)', ShowKeys: 'Show keybinds on screen', ColourCycle: 'Colouring: type / root cause (hold Z + number: by List Check row)', ToggleLayer: 'Toggle the last switched map layer' };
 const OWN_ACTIONS = { PrevAnomaly: () => stepAnomaly(-1), NextAnomaly: () => stepAnomaly(1), CycleDefect: () => cycleDefect('Next Defect'),
-    OpenCause: () => W.akOpenList?.('rootCause'), OpenType: () => W.akOpenList?.('defectType'), ShowKeys: () => keyHints(), ColourCycle: () => W.akColourCycle?.(), ToggleLayer: () => W.akLastLayer?.() };   // R / T: open the list, then type its number   // display names for page buttons
+    OpenCause: () => W.akOpenList?.('rootCause'), OpenType: () => W.akOpenList?.('defectType'), ShowKeys: () => keyHints(), ColourCycle: () => W.akColourZ?.(), ToggleLayer: () => W.akLastLayer?.() };   // R / T: open the list, then type its number   // display names for page buttons
 
 // K: show every keybind as a small label on its button / box, all at once (K again, Esc, any click or scroll hides them)
 let keyHintEls = [];
@@ -132,6 +132,15 @@ function magnetNudge(){
 addEventListener('resize', magnetNudge);
 document.addEventListener('click', e => {   // layout / show-hide buttons on any of the windows
     if (e.target.closest?.('.ak-panel [data-act="layout"], .ak-panel [data-act="images"], .ak-panel [data-act="tools"], .ak-panel [data-act="qa"], .ak-imgs [data-act="layout"], .ak-tools [data-act="layout"]')) magnetNudge();
+}, true);
+// X in a window's title bar: close it through its opener button in the anomaly panel (same as clicking that), and spin the opener
+document.addEventListener('click', e => {
+    const x = e.target.closest?.('.ak-imgs [data-act="close"], .ak-tools [data-act="close"], .ak-qaw [data-act="close"]');
+    if (!x) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    const act = x.closest('.ak-imgs') ? 'images' : x.closest('.ak-tools') ? 'tools' : 'qa';
+    const opener = document.querySelector(`.ak-panel [data-act="${act}"]`);
+    if (opener) { opener.click(); akSpin(opener); }
 }, true);
 function akSpin(btn){
     const i = btn?.querySelector('i') || btn;
@@ -582,6 +591,7 @@ body.anomaly-darkmode .ak-head:hover, body.anomaly-darkmode .ak-ihead:hover { ba
 @keyframes ak-iconswap { from { transform: scale(.3) rotate(-90deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .ak-head .ak-iconswap { display: inline-block; animation: ak-iconswap .18s ease-out; }
 .ak-head button.ak-on, .ak-ihead button.ak-on { background: #bdbdbd; border-color: #8f8f8f; color: #111; }
+.ak-head button.ak-opener[data-act="qa"] { margin-right: 6px; }
 body.anomaly-darkmode .ak-head button.ak-on, body.anomaly-darkmode .ak-ihead button.ak-on { background: #5a5a5a; border-color: #8a8a8a; color: #fff; }
 body.anomaly-darkmode .ak-title, body.anomaly-darkmode .ak-ihead span { color: #000; font-weight: 600; }
 
@@ -748,6 +758,17 @@ body.anomaly-darkmode .ak-panel .ak-actions .btn-default:hover:not(:disabled), b
 .ak-fpick-note { flex: 1; }
 .ak-fpick-f button { border: 1px solid var(--btn-line); border-radius: 3px; background: var(--btn); color: var(--btn-fg); cursor: pointer; padding: 1px 6px; }
 .ak-fpick-f button:disabled { opacity: .4; cursor: default; }
+/* measure box drift popup (image window) */
+.ak-mspick { width: 250px; }
+.ak-mspick-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0; }
+.ak-mspick-row button { width: 26px; height: 24px; border: 1px solid var(--btn-line); border-radius: 3px; background: var(--btn); color: var(--btn-fg); cursor: pointer; font-weight: 700; }
+.ak-mspick-row button:disabled { opacity: .4; cursor: default; }
+.ak-mspick-row button.ak-msreset { width: auto; padding: 0 8px; font-weight: 600; }
+.ak-mspick-row button.ak-msreset.ak-on { background: #bdbdbd; border-color: #8f8f8f; color: #111; }   /* default in use */
+body.anomaly-darkmode .ak-mspick-row button.ak-msreset.ak-on { background: #5a5a5a; border-color: #8a8a8a; color: #fff; }
+.ak-mspick.ak-msoff .ak-mspick-row { opacity: .4; pointer-events: none; }   /* no anomaly open: greyed, can't be changed */
+.ak-mspick-v { min-width: 52px; text-align: center; font: 700 15px Consolas, monospace; }
+.ak-mspick-n { font-size: 11px; opacity: .8; line-height: 1.35; }
 .ak-ibody { display: grid; gap: 6px; padding: 6px 8px 14px; grid-template-columns: var(--w); }
 .ak-imgs.ak-h .ak-ibody { grid-template-columns: repeat(var(--n), var(--w)); }
 .ak-ibody img { display: block; width: var(--w); height: var(--h); object-fit: contain; box-sizing: border-box;
@@ -971,6 +992,9 @@ body.anomaly-darkmode .ak-qagrid { --qa-dot: #e5e5e5; --qaheatL: 60%; }
 .ak-qaexp.mid { top: 50%; transform: translateY(-50%); }
 /* row label of a row with a red cell: tinted red; clicking it opens the first anomaly with that problem */
 .ak-qagrid tbody th.ak-err { background: color-mix(in srgb, #FF0000 40%, var(--btn)) !important; cursor: pointer; }
+.ak-qagrid tbody tr[data-row] > th:not(.ak-qasort) { cursor: grab !important; }   /* row labels drag to reorder */
+.ak-qagrid tbody th .ak-qacoll, .ak-qagrid tbody th .ak-qaexp { cursor: pointer !important; }
+.ak-qarowdrag, .ak-qarowdrag * { cursor: grabbing !important; }   /* while dragging a row: closed hand everywhere in the window */
 tr.ak-qarowc .ak-qacoll { width: 8px; height: 8px; background: var(--btn-fg); }   /* collapsed: filled *//* collapsed row: half height, greyed, no text; the fill row takes up the space they gave up */.ak-qagrid tr.ak-qarowc > *, .ak-qagrid tr.ak-qafill > * { height: 11px; padding: 0 !important; font-size: 0; background: var(--line) !important; }
 .ak-qagrid tr.ak-qarowc > td, .ak-qagrid tr.ak-qafill > * { opacity: .45; }   /* (not the label cell: its circle keeps full colour) */.ak-qagrid tr.ak-qafill > * { height: auto; opacity: .2; }
 /* expanded copy of a cut-off cell (hover) */
@@ -1203,13 +1227,13 @@ function anomalyPanel(){
     <span class="ak-pub" data-k="published" title="Published to client">Pub</span>
     <!-- GB: feature toggles (own row in vertical layout) -->
     <div class="ak-gb">
+      <button type="button" class="ak-opener" data-act="images" title="Image window"><i class="fa fa-eye"></i></button>
+      <button type="button" class="ak-opener" data-act="tools" title="Map tools window"><i class="fa fa-wrench"></i></button>
+      <button type="button" class="ak-opener" data-act="qa" title="List Check window"><i class="fa fa-check"></i></button>
       <button type="button" data-act="dark" title="Dark mode"><i class="fa fa-sun-o"></i></button>
       <button type="button" data-act="block" title="Block move (B)"><i class="fa fa-th"></i></button>
-      <button type="button" data-act="images" title="Image window"><i class="fa fa-eye"></i></button>
       <button type="button" data-act="order" title="Frame order lines"><i class="fa fa-long-arrow-right"></i></button>
       <button type="button" data-act="colour" title="Colouring: click / Z to cycle (defect type > root cause > modification age)"><i class="fa fa-paint-brush"></i></button>
-      <button type="button" data-act="tools" title="Map tools window"><i class="fa fa-wrench"></i></button>
-      <button type="button" data-act="qa" title="List Check window"><i class="fa fa-check"></i></button>
     </div>
     <!-- GT: core, always on the title line, right-aligned -->
     <div class="ak-gt">
@@ -1842,9 +1866,11 @@ function imageFloater(){
               <button type="button" data-act="nocache" title="ON: always skip browser cache (always hard reload)&#10;OFF: use cache on unmodified images (smart cache)"><i class="fa fa-trash"></i></button>
               <button type="button" data-act="fade" title="Soft fade between images"><i class="fa fa-adjust"></i></button>
               <button type="button" data-act="zoom" title="Image zoom level (click to change)&#10;(RGB / thermal image zoom)&#10;Shift : zoom in under the mouse&#10;Shift + mouse wheel : change zoom level"></button>
+              <button type="button" data-act="meas" title="Measure box drift: scale the drawn measure box out from the image centre (saved per survey)"><i class="fa fa-arrows-alt"></i></button>
               <button type="button" data-act="fit" title="Zoom both images to the boxes (A)&#10;smallest area holding every thermal box, plus a margin, same shape as the image"><i class="fa fa-search-plus"></i></button>
               <button type="button" data-act="boxes" title="Show box centres on the thermal image:&#10;blue = ref box centre, black crosses = regular box centres&#10;blue line to the nearest one = RefDist&#10;red = regular boxes' average, white = image centre, white line = SnipDist"><i class="fa fa-crosshairs"></i></button>
               <button type="button" data-act="layout" title="Side by side / stacked"><i class="fa fa-exchange"></i></button>
+              <button type="button" class="ak-nodrag" data-act="close" title="Close window"><i class="fa fa-times"></i></button>
             </div>
           </div>
           <div class="ak-ibody" style="--n:${srcs.length}">
@@ -1899,10 +1925,14 @@ function imageFloater(){
                 + infoBox([`R: Ref Box Dist = ${g.refDist === null ? 'None' : Math.round(g.refDist)}`, `S: Snip to Centre = ${g.dist === null ? 'None' : Math.round(g.dist)}`]);
         }
         if (timg) { timg.addEventListener('load', drawOv); setInterval(drawOv, 300); }
+        // buttons that only do something with an anomaly open (box centres, measure drift, A zoom): a toast when there isn't
+        // one, so the click visibly registered. (They still switch on / off.)
+        const noAnomToast = makeToast('ak-toast-bottom', 1800);
+        const needAnom = () => { if (measRec) return false; noAnomToast('Please open a defect first'); return true; };
         const bxBtn = box.querySelector('[data-act="boxes"]');
         if (!ov) bxBtn.style.display = 'none';   // RGB-only survey
         bxBtn.classList.toggle('ak-on', boxesOn);
-        bxBtn.addEventListener('click', () => { boxesOn = !boxesOn; localStorage.setItem(BOXES_KEY, String(boxesOn)); bxBtn.classList.toggle('ak-on', boxesOn); ovSig = '-'; drawOv(); });
+        bxBtn.addEventListener('click', () => { needAnom(); boxesOn = !boxesOn; localStorage.setItem(BOXES_KEY, String(boxesOn)); bxBtn.classList.toggle('ak-on', boxesOn); ovSig = '-'; drawOv(); });
 
         // ---------- original -> floater ----------
         // soft image change: the old image stays on top as a copy until the new one has loaded (max HOLD_MS), then fades + blurs out
@@ -2179,36 +2209,87 @@ function imageFloater(){
         const measOn = true; let measSig = '';   // always shown (thermal only), half see-through; hides on hover / Shift zoom
         // each in a full-image layer that copies the image's Shift zoom (like the centres overlay)
         const measEls = (timg ? [timg] : []).map(img => { const w = document.createElement('div'); w.className = 'ak-measwrap'; w.innerHTML = '<div class="ak-measbox"></div>'; img.parentElement.appendChild(w); return w.firstChild; });
+        // default: FlyBy draws its boxes on a view 18px narrower than the image (640 / 622 on M3T frames, lined up Dec 2026)
+        // width from the last real anomaly image only (the no-anomaly placeholder is tiny and would give nonsense)
+        let measRec = false, msW = 640;
+        const MS_KEY = 'akMeasScale:' + FRAME.survey, msCalc = () => msW / (msW - 18);
+        const measScale = () => +localStorage.getItem(MS_KEY) || msCalc();   // set for this survey, else the calculation
         function drawMeasure(){
             const s = ti >= 0 ? srcs[ti][1].getAttribute('src') || '' : '', nw = timg?.naturalWidth, nh = timg?.naturalHeight;
             const cw = timg?.clientWidth, ch = timg?.clientHeight;   // the image box: the picture is fitted inside it (object-fit: contain)
-            const sig = [measOn, s, nw, nh, cw, ch].join('|'); if (sig === measSig) return; measSig = sig;
-            const rec = measOn && s && nw && pageDefects().find(e => e.defect.thermoImagePath === s);
+            // FlyBy's box coordinates sit slightly closer to the centre than the burned-in boxes on the saved JPG: scale
+            // them out from the image centre. Set with the arrows button (per survey; console: akMeasScale(1.03))
+            const rec = measOn && s && nw && timg.complete && pageDefects().find(e => e.defect.thermoImagePath === s);
+            measRec = !!rec; if (rec) msW = nw;
+            msShow?.();   // popup open: greyed out while no anomaly is open
+            const S = measScale();
+            const sig = [measOn, s, nw, nh, cw, ch, S].join('|'); if (sig === measSig) return; measSig = sig;
             const m = rec ? thermalBoxes(rec.defect).measure : null;
             for (const d of measEls) {
                 d.style.display = m ? '' : 'none'; if (!m) continue;
                 // picture px -> box px, allowing for the bars contain leaves when the box isn't the picture's shape
                 const k = Math.min(cw / nw, ch / nh), ox = timg.clientLeft + (cw - nw * k) / 2, oy = timg.clientTop + (ch - nh * k) / 2;   // + the 1px border
-                Object.assign(d.style, { left: ox + (m.cx - m.w / 2) * k + 'px', top: oy + (m.cy - m.h / 2) * k + 'px', width: m.w * k + 'px', height: m.h * k + 'px' });
+                const cx = nw / 2 + (m.cx - nw / 2) * S, cy = nh / 2 + (m.cy - nh / 2) * S, w = m.w * S, h = m.h * S;
+                Object.assign(d.style, { left: ox + (cx - w / 2) * k + 'px', top: oy + (cy - h / 2) * k + 'px', width: w * k + 'px', height: h * k + 'px' });
             }
         }
         if (timg) { timg.addEventListener('load', drawMeasure); setInterval(drawMeasure, 300); }
+        // ---------- measure box drift (the arrows button): small popup, - / + in 0.005 steps, 1.00 - 1.10 ----------
+        const MS_MIN = 1, MS_MAX = 1.1, MS_STEP = 0.005;
+        const setMeasScale = v => {
+            v = Math.round(Math.min(MS_MAX, Math.max(MS_MIN, v)) / MS_STEP) * MS_STEP;
+            localStorage.setItem(MS_KEY, v.toFixed(3));   // this survey
+            drawMeasure(); return v;
+        };
+        const resetMeasScale = () => { localStorage.removeItem(MS_KEY); drawMeasure(); return measScale(); };   // back to the calculation
+        W.akMeasScale = v => v === undefined ? measScale() : setMeasScale(v);
+        const msBtn = box.querySelector('[data-act="meas"]');
+        if (ti < 0) msBtn.style.display = 'none';   // RGB-only survey: no measure box
+        let msPop = null, msShow = null;
+        const closeMs = () => { if (msPop) { msPop.remove(); msPop = null; msShow = null; msBtn.classList.remove('ak-on'); } };
+        function openMs(){
+            msPop = document.createElement('div'); msPop.className = 'ak-fpick ak-mspick';
+            msPop.innerHTML = `<div class="ak-fpick-h">Measure box drift</div>
+              <div class="ak-mspick-row"><button type="button" data-d="-1">−</button><span class="ak-mspick-v"></span><button type="button" data-d="1">+</button><button type="button" class="ak-msreset" data-act="msreset" title="Use the calculated value: image width / (width - 18) = 640 / 622 on M3T (highlighted = in use)">Default</button></div>
+              <div class="ak-mspick-n">FlyBy's measure box coordinates sit a little towards the image centre. This scales the drawn box out from the centre to line up with the image (1.00 = raw; Default = width / (width - 18), 640 / 622 on M3T). Saved for survey ${FRAME.survey}.</div>`;
+            const show = msShow = () => { const v = measScale();
+                msPop.classList.toggle('ak-msoff', !measRec);   // no anomaly open: greyed out, can't be changed
+                msPop.querySelector('.ak-mspick-v').textContent = measRec ? v.toFixed(3) : 'None';
+                msPop.querySelector('.ak-msreset').classList.toggle('ak-on', !localStorage.getItem(MS_KEY));
+                msPop.querySelector('[data-d="-1"]').disabled = v <= MS_MIN + 1e-9; msPop.querySelector('[data-d="1"]').disabled = v >= MS_MAX - 1e-9; };
+            msPop.addEventListener('click', e => { if (e.target.closest('[data-act="msreset"]')) { resetMeasScale(); show(); return; } const b = e.target.closest('[data-d]'); if (b) { setMeasScale(measScale() + +b.dataset.d * MS_STEP); show(); } });
+            msPop.addEventListener('wheel', e => { e.preventDefault(); if (!measRec) return; setMeasScale(measScale() - Math.sign(e.deltaY) * MS_STEP); show(); }, { passive: false });
+            show(); document.body.appendChild(msPop); msBtn.classList.add('ak-on');
+            const r = msBtn.getBoundingClientRect(), w = msPop.offsetWidth, h = msPop.offsetHeight;
+            const x = Math.max(EDGE_MARGIN, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - EDGE_MARGIN));
+            const y = r.bottom + 6 + h > innerHeight - EDGE_MARGIN ? r.top - 6 - h : r.bottom + 6;
+            Object.assign(msPop.style, { left: x + 'px', top: Math.max(EDGE_MARGIN, y) + 'px' });
+        }
+        msBtn.addEventListener('click', e => { e.stopPropagation(); if (msPop) return closeMs(); needAnom(); openMs(); });
+        document.addEventListener('mousedown', e => { if (msPop && !msPop.contains(e.target) && !msBtn.contains(e.target)) closeMs(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && msPop) { e.preventDefault(); closeMs(); } }, true);
 
         const fitBtn = box.querySelector('[data-act="fit"]');
         if (ti < 0) fitBtn.style.display = 'none';   // RGB-only survey: no boxes
         // on its own layer (.ak-ifit, around the image + overlay), no transition; Shift zoom works inside it as usual
         function applyFit(){
             const f = fitBox(), t = f ? `scale(${f.s}) translate(${-f.x * 100}%, ${-f.y * 100}%)` : '';
-            for (const img of mine) if (img.parentElement.style.transform !== t) img.parentElement.style.transform = t;
+            for (const img of mine) if (img.parentElement.style.transform !== t) {
+                img.parentElement.style.transform = t;
+                // the img's own layer (will-change) keeps its old bitmap and just stretches it: drop the layer for a frame
+                // so it re-renders sharp at the new scale (what pressing Shift did by accident)
+                img.style.willChange = 'auto';
+                requestAnimationFrame(() => requestAnimationFrame(() => { img.style.willChange = ''; }));
+            }
             drawArrows();
         }
         const setFit = v => { fitOn = v; localStorage.setItem(FIT_KEY, String(v)); fitBtn.classList.toggle('ak-on', v); fitSig = '-'; applyFit(); };
         fitBtn.classList.toggle('ak-on', fitOn);
-        fitBtn.addEventListener('click', () => setFit(!fitOn));
+        fitBtn.addEventListener('click', () => { needAnom(); setFit(!fitOn); });
         document.addEventListener('keydown', e => {
             const a = document.activeElement, typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
             if (typing || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyA' || ti < 0) return;
-            e.preventDefault(); e.stopPropagation(); setFit(!fitOn);
+            e.preventDefault(); e.stopPropagation(); needAnom(); setFit(!fitOn);
         }, true);
         if (timg) { timg.addEventListener('load', () => { fitSig = '-'; applyFit(); }); setInterval(applyFit, 300); }   // new anomaly
         applyFit();
@@ -2436,7 +2517,7 @@ function mapTools(){
         box.innerHTML = `
           <div class="ak-ihead">
             <span>Map tools</span><span></span>
-            <div class="ak-ibtns"><button type="button" data-act="layout" title="Stacked / side by side"><i class="fa fa-exchange"></i></button></div>
+            <div class="ak-ibtns"><button type="button" data-act="layout" title="Stacked / side by side"><i class="fa fa-exchange"></i></button><button type="button" class="ak-nodrag" data-act="close" title="Close window"><i class="fa fa-times"></i></button></div>
           </div>
           <div class="ak-tbody"><div class="ak-tslot" data-slot="buttons"></div><div class="ak-tslot" data-slot="sections"></div>
             <div class="ak-tlayout"><button type="button" data-act="layoutcycle"></button><button type="button" data-act="layoutsave">Overwrite Layout</button></div></div>`;
@@ -3306,6 +3387,7 @@ function qaWindow(){
               <button type="button" data-act="sd" title="SD (σ) warnings: amber when a value is over 3 SD from its row average">σ</button>
               <button type="button" data-act="errsonly" title="Only anomalies with an error (red) or warning (amber) still open. Cells marked okay (green) don't count"><i class="fa fa-exclamation"></i></button>
               <button type="button" data-act="hidefilt" title="Hide anomalies the filters leave out (shown dimmed when off)"><i class="fa fa-filter"></i></button>
+              <button type="button" class="ak-nodrag" data-act="close" title="Close window"><i class="fa fa-times"></i></button>
             </div>
           </div>
           <div class="ak-qagrid" style="--qpeek: ${COL_W - PEEK}px"></div>
@@ -3486,7 +3568,7 @@ function qaWindow(){
         });
         addEventListener('mousemove', e => {
             if (!rowDrag) return;
-            if (!rowDrag.on) { if (Math.abs(e.clientY - rowDrag.y) < 5) return; rowDrag.on = true; document.body.style.cursor = 'grabbing'; }
+            if (!rowDrag.on) { if (Math.abs(e.clientY - rowDrag.y) < 5) return; rowDrag.on = true; document.body.style.cursor = 'grabbing'; box.classList.add('ak-qarowdrag'); }
             const tr = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.ak-qagrid tbody tr[data-row]');
             const to = tr?.dataset.row; if (!to || to === rowDrag.id) return;
             const a = model.rows.findIndex(r => r.id === rowDrag.id), b = model.rows.findIndex(r => r.id === to);
@@ -3497,7 +3579,7 @@ function qaWindow(){
         });
         addEventListener('mouseup', () => {
             if (!rowDrag) return;
-            if (rowDrag.on) { document.body.style.cursor = ''; addEventListener('click', ev => ev.stopPropagation(), { capture: true, once: true }); }   // no jump-to-error after a drag
+            if (rowDrag.on) { document.body.style.cursor = ''; box.classList.remove('ak-qarowdrag'); addEventListener('click', ev => ev.stopPropagation(), { capture: true, once: true }); }   // no jump-to-error after a drag
             rowDrag = null;
         });
         box.querySelector('.ak-qagrid').addEventListener('click', e => {
@@ -3637,6 +3719,8 @@ function qaWindow(){
         toggle: () => setHidden(!hidden), isHidden: () => hidden,
         model: () => model, setModel: m => { model = m; render(); }, render,
         order: () => { loadCols(); return visCols().filter(c => !colOut(c) && !okOnly(c)).map(c => c.id); },   // Q / E order (open or not)
+        // map colouring by a row (Z + number): that row's cells for every anomaly on the site (worked out even while closed)
+        row: id => { colFlags(); return model.rows.find(r => r.id === id) || null; },
         orderAll: () => sortCols(model.cols.filter(c => !colOther(c))).map(c => c.id),   // same sort, nothing filtered out (to find where a filtered-out anomaly sits)
     };
     whenReady(() => { if (!document.body || !pageSolarGain()) return false; build(); return true; }, 300, 60000);
@@ -4138,10 +4222,10 @@ function infoPopup(){
         ['Appearance', [
             ['fa-sun-o', 'Light / dark mode'],
             ['fa-long-arrow-right', 'Frame order lines: green = next frame, grey = same frame, blue = group'],
-            ['Z', 'Cycle colouring (panel button shows the current mode):'],
-            ['fa-paint-brush', '1 · Defect type: the page colours (default)'],
-            ['fa-leaf', '2 · Root cause: colours spread per site'],
-            ['fa-clock-o', '3 · Modification age: red = oldest, cyan = newest, blink = latest'],
+            ['Z', 'Colouring: Z switches defect type / root cause (panel button shows the current mode)'],
+            ['fa-list', 'Hold Z, type a List Check row number, let go: colour by that row (Z1 type, Z2 root cause, Z7 age ...; full list on the button tooltip). Numbers: red = lowest, cyan = highest, blink = lowest / highest; Modified By: a colour each'],
+            ['fa-clock-o', 'Z7 Age: red = oldest, cyan = newest, blink = latest'],
+            ['fa-leaf', 'Root cause: colours spread per site'],
         ]],
         ['Anomaly panel', [
             ['fa-th', 'Block move'],
@@ -4596,6 +4680,13 @@ function flyBySmooth(){
     whenReady(() => {
         const sg = pageSolarGain(), L = W.L, m = sg?.flyBy?.droneMarker;
         if (!sg || !L || !m || !akMap) return false;
+
+        // ---- drone: click-through (it has no click action; clicks go to the module / defect under it) ----
+        if (!m._akNoHit) {
+            m._akNoHit = true; m.options.interactive = false;
+            const noHit = () => { for (const e of [m._icon, m._shadow, m._path]) if (e) { e.style.pointerEvents = 'none'; e.classList.remove('leaflet-interactive'); } };
+            noHit(); m.on('add', noHit);
+        }
 
         // ---- drone: glide to each new position ----
         if (!m._akGlide) {
@@ -5416,7 +5507,8 @@ function causeColours(){
     // age scale like star colours: old = red/orange -> magenta -> blue -> cyan = new (skips yellow / white, visible in light mode)
     const HUE_OLD = 25, HUE_NEW = 190 - 360;   // hue runs 25 -> 0 -> 300 -> 190, i.e. the long way round, away from yellow/green
     let mode = localStorage.getItem(KEY) || (localStorage.getItem('akCauseColours') === 'true' ? 'cause' : 'off');
-    let on = mode !== 'off', colourOf = new WeakMap(), palette = {}, timer = null;
+    let on = mode !== 'off', colourOf = new WeakMap(), palette = {}, timer = null, extremes = [];
+    const TEXT_ROWS = new Set(['h']);   // List Check rows coloured by hashed text, not by value
     const heat = t => {   // 0 = old .. 1 = new
         const h = HUE_OLD + (HUE_NEW - HUE_OLD) * Math.max(0, Math.min(1, t));
         return `hsl(${Math.round((h + 360) % 360)}, 85%, 48%)`;
@@ -5426,8 +5518,34 @@ function causeColours(){
     // palette from the causes used on this site, then layer -> colour of its (first) anomaly's cause
     function index(){
         const all = pageDefects();
-        colourOf = new WeakMap();
-        if (mode === 'cause') {
+        colourOf = new WeakMap(); extremes = [];
+        if (mode.startsWith('row:')) {
+            // a List Check row: numbers ranked lowest red -> highest cyan (like age); text (By) gets spread-out hashed colours
+            const rid = mode.slice(4), r = W.akQA?.row?.(rid);
+            if (!r) return;
+            const val = c => {
+                if (!c) return null;
+                if (rid === 'g') { const t = Date.parse(String(c.sort || '').replace(' ', 'T')); return Number.isFinite(t) ? t : null; }
+                const t = c.sort ?? c.text, n = parseFloat(t); return t !== '' && t !== '-1' && Number.isFinite(n) ? n : null;
+            };
+            if (TEXT_ROWS.has(rid)) {
+                const txt = c => c ? String(c.full ?? c.text ?? '').trim() : '';
+                const pal = causePalette(all.map(e => txt(r.cells[e.num])).filter(Boolean));
+                for (const e of all) { const t = txt(r.cells[e.num]); if (t && !colourOf.has(e.layer)) colourOf.set(e.layer, pal[t]); }
+                return;
+            }
+            const v = new Map();   // layer -> { v, zone }: the module's first anomaly's value
+            for (const e of all) { const x = val(r.cells[e.num]); if (x !== null && !v.has(e.layer)) v.set(e.layer, { v: x, zone: e.zone }); }
+            const ranks = [...new Set([...v.values()].map(x => x.v))].sort((a, b) => a - b), n = ranks.length;
+            const rank = new Map(ranks.map((x, i) => [x, n > 1 ? i / (n - 1) : 1]));
+            const lo = new Map(), hi = new Map();   // zone -> { v, layers }: lowest / highest, to blink
+            const keep = (m, zone, x, layer, better) => { const b = m.get(zone); if (!b || better(x, b.v)) m.set(zone, { v: x, layers: [layer] }); else if (x === b.v) b.layers.push(layer); };
+            for (const [layer, { v: x, zone }] of v) {
+                colourOf.set(layer, heat(rank.get(x)));
+                keep(lo, zone, x, layer, (a, b) => a < b); keep(hi, zone, x, layer, (a, b) => a > b);
+            }
+            extremes = [...lo.values(), ...hi.values()].flatMap(x => x.layers);
+        } else if (mode === 'cause') {
             palette = causePalette(all.map(e => causeName(e.defect.rootCauseId)));
             for (const e of all) if (!colourOf.has(e.layer)) colourOf.set(e.layer, palette[causeName(e.defect.rootCauseId)]);
         } else if (mode === 'modified') {
@@ -5447,7 +5565,17 @@ function causeColours(){
         }
     }
     // age mode: briefly blink the most recently modified module of each zone ("where you left off")
+    function blink(layers){
+        for (const l of layers) {
+            const p = l._path;
+            if (!p) continue;
+            p.classList.remove('ak-newest'); void p.getBBox?.();   // restart the animation
+            p.classList.add('ak-newest');
+            p.addEventListener('animationend', () => p.classList.remove('ak-newest'), { once: true });
+        }
+    }
     function blinkNewest(){
+        if (mode.startsWith('row:')) return blink(extremes);   // List Check row: lowest and highest of each zone
         if (mode !== 'modified') return;
         const best = new Map();   // zone -> { t, layers }
         for (const e of pageDefects()) {
@@ -5466,7 +5594,7 @@ function causeColours(){
     function setMode(m, temp){   // temp: not saved, no blink (R / T list preview)
         mode = m; on = m !== 'off';
         if (!temp) localStorage.setItem(KEY, mode);
-        document.body.classList.toggle('ak-age', mode === 'modified');   // age mode: fuller fill (css)
+        document.body.classList.toggle('ak-age', mode === 'modified' || mode.startsWith('row:'));   // age / row modes: fuller fill, blink (css)
         if (on) index();
         restyle();
         if (!temp) setTimeout(blinkNewest, 50);
@@ -5498,18 +5626,44 @@ function causeColours(){
     W.akCauseColours = { toggle: () => toggle('cause'), isOn: () => mode === 'cause', palette: () => palette };   // console: akCauseColours.palette()
     W.akModColours = { toggle: () => toggle('modified'), isOn: () => mode === 'modified' };
     // colouring modes, in cycle order (panel button + Z). Add a mode here + in index() to extend; first = page default.
+    // Z cycles type <-> root cause. Hold Z + type a number, then let go of Z: colour by that List Check row. The numbers
+    // are fixed by row (a = 1, b = 2 ...), not by where the row was dragged to.
+    const ROW_IDS = 'abcdefghijklm';
     const MODES = [
         { id: 'off',      icon: 'fa-paint-brush', name: 'defect type' },
         { id: 'cause',    icon: 'fa-leaf',        name: 'root cause' },
         { id: 'modified', icon: 'fa-clock-o',     name: 'modification age: older = red, newer = cyan, blinking = newest' },
     ];
-    const cycleToast = makeToast('ak-toast-bottom', 1200);
-    const curMode = () => MODES.find(x => x.id === mode) || MODES[0];
-    const pickMode = m => { saved = null; setMode(m.id); cycleToast('Colouring: ' + m.name.split(':')[0]); return true; };
-    W.akColourCycle = () => pickMode(MODES[(MODES.indexOf(curMode()) + 1) % MODES.length]);
+    const ROW_MODE = { a: 'off', b: 'cause', g: 'modified' };   // rows that already have their own colouring
+    const rowLabel = id => W.akQA?.model?.().rows.find(r => r.id === id)?.label || id;
+    const cycleToast = makeToast('ak-toast-bottom', 1600);
+    const curMode = () => MODES.find(x => x.id === mode)
+        || (mode.startsWith('row:') ? { id: mode, icon: 'fa-list', name: rowLabel(mode.slice(4)) + (TEXT_ROWS.has(mode.slice(4)) ? '' : ': lowest = red, highest = cyan, blinking = lowest / highest') } : MODES[0]);
+    const pickMode = id => { saved = null; setMode(id); cycleToast('Colouring: ' + curMode().name.split(':')[0]); return true; };
+    W.akColourCycle = () => pickMode(mode === 'off' ? 'cause' : 'off');
+    const pickRow = n => {
+        const id = ROW_IDS[n - 1];
+        if (!id) { cycleToast(`No List Check row Z${n}`); return; }
+        if (W.akQA?.model?.().rows.find(r => r.id === id)?.hidden) { cycleToast(`${rowLabel(id)}: not available on this survey`); return; }
+        pickMode(ROW_MODE[id] || 'row:' + id);
+    };
+    // Z down starts; digits typed while it's held are collected (and kept away from the anomaly search); Z up decides
+    let zHeld = false, zDigits = '';
+    W.akColourZ = () => { zHeld = true; zDigits = ''; return true; };
+    W.addEventListener('keydown', e => {
+        if (!zHeld || !/^[0-9]$/.test(e.key)) return;
+        e.preventDefault(); e.stopImmediatePropagation(); zDigits += e.key;
+    }, true);
+    W.addEventListener('keyup', e => {
+        if (!zHeld || e.key?.toLowerCase() !== 'z') return;
+        zHeld = false;
+        if (zDigits) pickRow(+zDigits); else W.akColourCycle();
+    }, true);
+    W.addEventListener('blur', () => { zHeld = false; });
     W.akColourMode = () => curMode();   // panel button: icon + highlighted when not the default
-    // the panel button's tooltip lists the modes; Z (keybinds) cycles them
-    W.akColourTitle = () => ['Colouring (Z : cycle)', ...MODES.map((m, i) => `${i + 1} : ${m.name.split(':')[0]}`)].join('\n');
+    // the panel button's tooltip: Z, then every Z + number by the rows' fixed numbers
+    W.akColourTitle = () => ['Colouring (Z : type / root cause; hold Z + number : by List Check row)',
+        ...[...ROW_IDS].map((id, i) => `Z${i + 1} : ${rowLabel(id)}`)].join('\n');
     // temporary mode while the R / T list is open, then back to whatever was on
     let saved = null;
     W.akColourTemp = {
@@ -5611,6 +5765,7 @@ function frameOrder(){
     const LOOP_R = 7;              // px, radius of the "same module" ring
     const WEIGHT = 2;              // px, line width
     const ARC_BEND = 0.2;          // how much lines curve (0 = straight; 0.2 = bulge of ~10% of the line length)
+    const MAX_BOW_PX = 30;         // px on screen, most a line ever bows, however long it is
     const NEXT_COLOR = '#16a34a';  // frame went up
     const SAME_LIGHT = '#4b5563';  // same frame: dark grey in light mode
     const SAME_DARK = '#d1d5db';   // ...light grey in dark mode
@@ -5652,9 +5807,13 @@ function frameOrder(){
         const parts = new Map();   // colour -> [latlng[] ...]
         const line = (pts, color) => { if (!parts.has(color)) parts.set(color, []); parts.get(color).push(pts.map(toLL)); };
         const startRing = e => L.circleMarker(e.ll, { ...opts, radius: 6, color: START_COLOR, weight: 3, fill: false }).addTo(group);
-        // gentle arc bowing left of travel: going back along a row bows the other way, so it doesn't hide the first pass
+        // gentle arc, always bowing up / right on screen (whatever the direction of travel), so neighbouring rows bow the
+        // same way and don't cross; the bow grows with the line but stops at MAX_BOW_PX
         const arc = (p, q) => {
-            const d = q.subtract(p), c = p.add(q).divideBy(2).add(L.point(d.y, -d.x).multiplyBy(ARC_BEND));
+            const d = q.subtract(p), len = Math.hypot(d.x, d.y) || 1;
+            let n = L.point(d.y / len, -d.x / len);
+            if (n.x - n.y < 0) n = n.multiplyBy(-1);   // screen y grows down: up/right = +x / -y
+            const c = p.add(q).divideBy(2).add(n.multiplyBy(Math.min(len * ARC_BEND, MAX_BOW_PX)));
             return Array.from({ length: 17 }, (_, k) => { const t = k / 16, u = 1 - t;
                 return L.point(u * u * p.x + 2 * u * t * c.x + t * t * q.x, u * u * p.y + 2 * u * t * c.y + t * t * q.y); });
         };
