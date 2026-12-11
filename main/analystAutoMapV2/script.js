@@ -1,4 +1,4 @@
-const VERSION = "4.3.3";
+const VERSION = "4.3.4";
 
 // =====================================================================
 // Core: shared by every module below
@@ -3801,7 +3801,7 @@ function rememberView(){
         arrow.textContent = '➜';
         arrow.addEventListener('mousedown', e => e.stopPropagation());
         arrow.addEventListener('click', e => { e.stopPropagation(); if (zoneBounds) akMap.fitBounds(zoneBounds); });
-        akMap.getContainer().appendChild(arrow);
+        document.body.appendChild(arrow);   // on body (fixed), so it can sit above List Check and the other panels
     }
     function queueArrow(){
         if (rafQueued) return;
@@ -3828,7 +3828,8 @@ function rememberView(){
 
         const tx = (minX + maxX) / 2 - cx, ty = (minY + maxY) / 2 - cy;
         const k = Math.min((cx - ARROW_INSET_PX) / Math.abs(tx || 1e-9), (cy - ARROW_INSET_PX) / Math.abs(ty || 1e-9));
-        Object.assign(arrow.style, { left: (cx + tx * k) + 'px', top: (cy + ty * k) + 'px', transform: `rotate(${Math.atan2(ty, tx)}rad)`, display: 'block' });
+        const mr = map.getContainer().getBoundingClientRect();   // container px -> screen px
+        Object.assign(arrow.style, { left: (mr.left + cx + tx * k) + 'px', top: (mr.top + cy + ty * k) + 'px', transform: `rotate(${Math.atan2(ty, tx)}rad)`, display: 'block' });
     }
 
     // ---------- restore: the page calls fitBounds(zone) on load; swap it for the saved view ----------
@@ -5077,9 +5078,52 @@ function zoneOutlines(){
 
     let on = localStorage.getItem(KEY) !== 'false', group = null, zones = [];
     const btn = () => document.getElementById('showBounds');
-    const hue = name => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
+    const NEAR_N = 5;               // a zone's colour is checked against this many nearest already-coloured zones
+    const MIN_HUE_GAP = 45;         // ...and must be at least this many degrees of hue away from each of them
+    const MAX_SALT = 200;           // tries before taking the best one found
+    const LABEL_STEPS = 48;         // name spots tried around each outline
+    const hashHue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
+    const hueGap = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
     // other zones while one is selected: darker, greyer and fainter, so the current one stands out
-    const colour = (name, dim) => dim ? `hsl(${hue(name)}, 35%, 30%)` : `hsl(${hue(name)}, 75%, 45%)`;
+    const colour = (z, dim) => dim ? `hsl(${z.hue}, 35%, 30%)` : `hsl(${z.hue}, 75%, 45%)`;
+
+    // worked out once on page load: zones in name order; each one salts its name hash until its hue is far enough
+    // from its nearest already-coloured zones, and gets a list of name spots round its outline, top first
+    function plan(zs){
+        zs.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+        const lat0 = zs[0]?.latlngs[0][0] || 0, kx = Math.cos(lat0 * Math.PI / 180);
+        for (const z of zs) z.xy = z.latlngs.map(([la, ln]) => [ln * kx, la]);   // rough flat coords (degrees, x squashed)
+        const dist = (a, b) => { let m = Infinity;
+            for (const p of a.xy) for (const q of b.xy) { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2; if (d < m) m = d; }
+            return m; };
+        const done = [];
+        for (const z of zs) {
+            const near = done.map(o => [o, dist(z, o)]).sort((a, b) => a[1] - b[1]).slice(0, NEAR_N).map(p => p[0].hue);
+            let best = null, bestGap = -1;
+            for (let s = 0; s <= MAX_SALT; s++) {
+                const h = hashHue(s ? `${z.name}#${s}` : z.name), g = near.length ? Math.min(...near.map(n => hueGap(h, n))) : 360;
+                if (g > bestGap) { best = h; bestGap = g; }
+                if (g >= MIN_HUE_GAP) break;
+            }
+            z.hue = best;
+            // name spots: evenly round the outline, highest first (preferably on top)
+            const pts = z.latlngs.concat([z.latlngs[0]]), seg = [];
+            let per = 0;
+            for (let i = 1; i < pts.length; i++) { const l = Math.hypot((pts[i][1] - pts[i - 1][1]) * kx, pts[i][0] - pts[i - 1][0]); seg.push(l); per += l; }
+            const spots = [];
+            for (let k = 0; k < LABEL_STEPS; k++) {
+                let t = per * k / LABEL_STEPS, i = 0;
+                while (i < seg.length - 1 && t > seg[i]) { t -= seg[i]; i++; }
+                const f = seg[i] ? t / seg[i] : 0, a = pts[i], b = pts[i + 1];
+                spots.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+            }
+            const bb = W.L.latLngBounds(z.latlngs);
+            spots.unshift([bb.getNorth(), bb.getCenter().lng]);   // old spot (top middle) first if it's free
+            z.spots = spots.sort((p, q) => q[0] - p[0]);
+            done.push(z);
+        }
+        return zs;
+    }
     const currentZone = () => (document.getElementById('zoneId')?.textContent || '').trim();
 
     // [{ name, latlngs }] from the page's flights
@@ -5107,13 +5151,20 @@ function zoneOutlines(){
         group.clearLayers();
         const cur = currentZone();
         // off: only the current zone (if one is selected), faint outline + name, no fill
-        for (const z of on ? zones : zones.filter(x => x.name === cur)) {
+        const taken = [];   // name boxes placed so far (layer px), so names don't overlap at this zoom
+        const list = (on ? zones : zones.filter(x => x.name === cur)).slice().sort((a, b) => (b.name === cur) - (a.name === cur));   // current zone's name gets first pick
+        for (const z of list) {
             const isCur = z.name === cur, dim = !!cur && !isCur && zones.some(x => x.name === cur);
-            const c = colour(z.name, dim), op = dim || !on ? DIM_OPACITY : .9;
+            const c = colour(z, dim), op = dim || !on ? DIM_OPACITY : .9;
             L.polygon(z.latlngs, { pane: 'akZonePane', interactive: false, color: c, weight: on && isCur ? CURRENT_WEIGHT : WEIGHT,
                 opacity: op, fill: on && isCur, fillColor: c, fillOpacity: CURRENT_FILL }).addTo(group);
-            const b = L.latLngBounds(z.latlngs);
-            L.marker([b.getNorth(), b.getCenter().lng], { pane: 'akZonePane', interactive: false, keyboard: false,
+            // name box: centred above the spot, ~7px a character (rough), 16px tall
+            const w = z.name.length * 7 + 8, h = 16, box = s => { const p = map.latLngToLayerPoint(s); return [p.x - w / 2, p.y - h, p.x + w / 2, p.y]; };
+            const free = r => !taken.some(t => r[0] < t[2] + 2 && r[2] > t[0] - 2 && r[1] < t[3] + 2 && r[3] > t[1] - 2);
+            let spot = z.spots[0], r = box(spot);
+            for (const s of z.spots) { const rr = box(s); if (free(rr)) { spot = s; r = rr; break; } }
+            taken.push(r);
+            L.marker(spot, { pane: 'akZonePane', interactive: false, keyboard: false,
                 icon: L.divIcon({ className: 'ak-zone-label', iconSize: [0, 0],
                     html: `<span style="color:${c};opacity:${op}">${z.name.replace(/</g, '&lt;')}</span>` }) }).addTo(group);
         }
@@ -5129,7 +5180,8 @@ function zoneOutlines(){
     whenReady(() => {
         const sg = pageSolarGain();
         if (!sg?.flights?.length || !btn()) return false;
-        zones = readZones(sg);
+        zones = plan(readZones(sg));   // colours + name spots, once, whether outlines are on or not
+        akMap.on('zoomend', () => { if (group) draw(); });   // name overlaps change with zoom
         // the page's own single-zone box: switch it off and keep it off (zone loads re-apply _showBounds)
         if (sg.layerControl) { sg.layerControl._showBounds = false; sg.layerControl._bbox?.removeFrom(akMap); }
         btn().addEventListener('click', e => { e.stopImmediatePropagation(); e.preventDefault(); setOn(!on); }, true);
