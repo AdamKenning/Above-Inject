@@ -1,5 +1,4 @@
 /* ================= dark mode: map + page ================= */
-
 body.anomaly-darkmode #ak-menu, body.anomaly-darkmode .map { filter: invert(1); }
 body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-sgTable-pane > canvas,
 body.anomaly-darkmode #map-init .leaflet-map-pane > .leaflet-sgTableline-pane > canvas { filter: brightness(8); }
