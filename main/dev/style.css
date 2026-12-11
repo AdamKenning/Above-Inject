@@ -620,11 +620,13 @@ body.anomaly-darkmode .ak-qaw { --qasdot: #000; }
 .ak-block-mark { pointer-events: none; }
 
 /* ================= remember view ================= */
-.ak-zone-arrow { position: absolute; z-index: 1000; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+.ak-zone-arrow { position: fixed; z-index: 1000003;   /* on body, above every panel */ width: 34px; height: 34px; margin: -17px 0 0 -17px;
   display: none; cursor: pointer; pointer-events: auto; border-radius: 50%; background: rgba(52,152,219,.9);
   box-shadow: 0 2px 8px rgba(0,0,0,.4); color: #fff; font: 700 20px/34px Arial,sans-serif; text-align: center; user-select: none; }
 .ak-view-warn { position: fixed; inset: 0; z-index: 1000002; pointer-events: none; box-sizing: border-box;
-  border: 3px solid rgba(230,81,0,.85); display: none; }   /* view won't be remembered */
+  border: 3px solid rgba(52,152,219,.9); display: none; }   /* view won't be remembered (blue = the back-to-zone button) */
+body.anomaly-darkmode .ak-view-warn { border-color: rgba(230,81,0,.85); }
+body.anomaly-darkmode .ak-zone-arrow { background: rgba(203,103,36,.9); }   /* orange in dark mode, like the outline */
 
 /* ================= info popup ================= */
 #ak-info { position: fixed; inset: 0; z-index: 1000001; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
