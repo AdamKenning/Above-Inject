@@ -1,4 +1,4 @@
-const VERSION = "4.3.1";
+const VERSION = "4.3.2";
 
 function extra2(){
 // =====================================================================
@@ -681,12 +681,14 @@ body.anomaly-darkmode .ak-pub { color: #000; filter: brightness(.9); }
 .ak-h.ak-noqa .ak-body { grid-template-columns: var(--s1, 180px) var(--s2, 200px); grid-template-areas: "status defect" "temps defect" "actions actions"; }
 .ak-h.ak-iconbtns .ak-blabel { display: none; }   /* wide layout, panel too narrow for button words (or section 3 folded): icons only */
 /* drag handle (orange bar like the QA window): right edge in the wide layout, bottom edge in the narrow one */
-.ak-presize { position: absolute; border-radius: 3px; background: #e67e22; opacity: .85; z-index: 2; }
+.ak-presize { position: absolute; border-radius: 3px; background: #3498db; opacity: .85; z-index: 2; }
+body.anomaly-darkmode .ak-presize { background: #cb6724; }   /* title-bar colours: blue light, orange dark */
 .ak-presize:hover { opacity: 1; }
 /* drag feedback: dashed ghost of section 3 growing out of the edge before it snaps open */
-.ak-pghost { position: absolute; display: none; box-sizing: border-box; pointer-events: none; border: 2px dashed #e67e22; border-radius: 4px;
-  background: rgba(230,126,34,.08); display: none; align-items: center; justify-content: center; overflow: hidden; }
-.ak-pghost span { font: 700 11px Arial,sans-serif; color: #e67e22; }
+:root { --ak-acc: #3498db; } body.anomaly-darkmode { --ak-acc: #cb6724; }   /* ghost outlines: title-bar blue (light) / orange (dark) */
+.ak-pghost { position: absolute; display: none; box-sizing: border-box; pointer-events: none; border: 2px dashed var(--ak-acc); border-radius: 4px;
+  background: color-mix(in srgb, var(--ak-acc) 8%, transparent); display: none; align-items: center; justify-content: center; overflow: hidden; }
+.ak-pghost span { font: 700 11px Arial,sans-serif; color: var(--ak-acc); }
 .ak-panel .ak-qa { transition: opacity .1s ease; }
 .ak-panel.ak-psizeanim { transition: width .3s cubic-bezier(.2,.8,.2,1); }
 .ak-panel.ak-psizeanim textarea { transition: height .3s cubic-bezier(.2,.8,.2,1); }
@@ -792,9 +794,12 @@ body.anomaly-darkmode .ak-panel .ak-actions .btn-default:hover:not(:disabled), b
 .ak-imgs { --w: 320px; --h: 240px; overflow: hidden; }
 .ak-ihead { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
 /* image window title bar: frame label left, buttons right (like the other windows) */
-.ak-imgs > .ak-ihead { display: flex; justify-content: space-between; flex-wrap: wrap; row-gap: 4px;
-  width: 0; min-width: 100%; box-sizing: border-box; }   /* takes the images' width, never widens the panel: small = buttons drop to their own line */
-.ak-imgs > .ak-ihead > .ak-ibtns { margin-left: auto; flex-wrap: nowrap; justify-content: flex-end; }   /* one row: the stacked layout keeps the images at least this wide */
+.ak-imgs > .ak-ihead { display: flex; align-items: flex-start; flex-wrap: nowrap; gap: 6px;
+  width: 0; min-width: 100%; box-sizing: border-box; }   /* takes the images' width, never widens the panel */
+.ak-imgs > .ak-ihead > span { flex: none; line-height: 24px; }   /* frame number: left, on the first button line */
+/* buttons: right-aligned; when the title line is too full, the LEFT-most buttons drop to a second line (right-aligned,
+   same order), so close / layout stay top right. row-reverse fills from the right, wrapping the leftover start below. */
+.ak-imgs > .ak-ihead > .ak-ibtns { flex: 1 1 0; min-width: 0; flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; margin-left: 0; }
 .ak-ihead span { font-size: 14px; white-space: nowrap; }
 .ak-ihead button { justify-self: end; }
 .ak-iframe { font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -962,12 +967,12 @@ body.anomaly-darkmode .ak-tools .module-counter-icon { filter: invert(.9); }
 .ak-tools.ak-h .ak-tlayout button { flex: 1 1 0; text-align: center; padding: 3px 4px !important; }   /* side by side: equal widths (column: natural height) */
 .ak-tlayout button:hover { background: var(--btn-hover); }
 .ak-layoutghost { position: fixed; z-index: 2147483600; margin: 0; padding: 3px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; box-sizing: border-box;
-  font: 700 12px/1.2 Arial,sans-serif; text-align: left; color: #e67e22; background: rgba(230,126,34,.18); border: 2px dashed #e67e22; border-radius: 4px; }
-.ak-layoutghost:hover { background: rgba(230,126,34,.3); }   /* stand-in Layout button where it was clicked (orange, like the drag ghost) */
+  font: 700 12px/1.2 Arial,sans-serif; text-align: left; color: var(--ak-acc); background: color-mix(in srgb, var(--ak-acc) 18%, transparent); border: 2px dashed var(--ak-acc); border-radius: 4px; }
+.ak-layoutghost:hover { background: color-mix(in srgb, var(--ak-acc) 30%, transparent); }   /* stand-in Layout button where it was clicked (title colour, like the drag ghost) */
 .ak-tlayout button.ak-empty { opacity: .6; }
 /* drag resistance: where the window would be if it weren't stopped at another window's edge (fades in fast, out slower) */
-.ak-dragghost { position: fixed; z-index: 2147482000; pointer-events: none; box-sizing: border-box; border: 2px dashed #e67e22;
-  border-radius: 4px; background: rgba(230,126,34,.08); opacity: 0; transition: opacity .3s ease; }
+.ak-dragghost { position: fixed; z-index: 2147482000; pointer-events: none; box-sizing: border-box; border: 2px dashed var(--ak-acc);
+  border-radius: 4px; background: color-mix(in srgb, var(--ak-acc) 8%, transparent); opacity: 0; transition: opacity .3s ease; }
 .ak-dragghost.on { opacity: 1; transition: opacity .08s ease; }
 /* while a window is dragged: the other windows and the map ignore the mouse (no hover menus opening on the way past) */body.ak-dragging :is(.ak-panel, .ak-imgs, .ak-tools, .ak-qaw, .leaflet-container):not(.ak-dragsrc) { pointer-events: none !important; }body.ak-dragging :is(.ak-panel, .ak-imgs, .ak-tools, .ak-qaw):not(.ak-dragsrc) * { pointer-events: none !important; }
 /* compass (map rotation) */
@@ -1006,7 +1011,8 @@ body.ak-compassing :is(.ak-panel, .ak-imgs, .ak-tools, .ak-qaw) { opacity: .3; t
 .ak-qagrid tr > :first-child { border-left: 1px solid var(--line); }
 .ak-qagrid thead th { border-top: 1px solid var(--line); }
 .ak-qagrid th { background: var(--btn); color: var(--btn-fg); font-weight: 600; position: sticky; z-index: 1; }
-.ak-qagrid thead th { top: 0; z-index: 8; border-bottom: 2px solid #e67e22; }   /* orange line between the ID row and the rest */   /* header row above everything (rows scroll under it, circles included) */
+.ak-qagrid thead th { top: 0; z-index: 8; border-bottom: 2px solid #3498db; }   /* line between the ID row and the rest: title blue (orange in dark) */   /* header row above everything (rows scroll under it, circles included) */
+body.anomaly-darkmode .ak-qagrid thead th { border-bottom-color: #cb6724; }
 .ak-qagrid tbody th { left: 0; z-index: 4; }   /* row labels (and their circles) above the cells */
 .ak-qagrid thead .ak-qacorner { left: 0; z-index: 9; text-align: left; padding-left: 6px; }   /* "Defect ID": left, like the row labels */
 .ak-qagrid thead th[data-col]:not(.ak-qaph) { cursor: pointer; }
@@ -1905,6 +1911,7 @@ function imageFloater(){
     // ---- settings ----
     const DEFAULT_IMG_W = 320;    // px, starting width of each image box
     const MIN_IMG_W = 136;        // px, smallest the corner handle can shrink images to
+    const PANEL_V_W = 230;        // px, the anomaly panel's narrow-layout width (.ak-panel css): stacked images are at least this wide
     const ASPECT = 3 / 4;         // image box height / width
     const MATCH_PANEL_H = true;   // horizontal: never shorter than the (horizontal) anomaly panel
     const EDGE_MARGIN = 8;        // px kept from the window edges
@@ -1944,9 +1951,12 @@ function imageFloater(){
           </div>
           <div class="ak-iresize" title="Drag to resize images"></div>`;
         document.body.appendChild(box);
+        // title-bar buttons in reverse DOM order: the css lays them out row-reverse (fills from the right, overflow wraps
+        // below), so this puts them back in reading order with close far right and layout next to it
+        { const b = box.querySelector('.ak-ihead > .ak-ibtns'); [...b.children].reverse().forEach(c => b.appendChild(c)); }
         const mine = [...box.querySelectorAll('img')];
         const frameEl = box.querySelector('.ak-iframe');
-        let hidden = localStorage.getItem(HIDDEN_KEY) === 'true';
+        let hidden = localStorage.getItem(HIDDEN_KEY) === 'true';   // open unless closed (matches the default layout)
 
         // ---------- box centres overlay (crosshairs button): ref centre (blue), regular boxes' centre (red), the line
         // between them with its midpoint (white), the image centre (white) and a white line between the two whites ----------
@@ -2066,7 +2076,7 @@ function imageFloater(){
             // frame of the anomaly showing these images, by the survey's rule (database / chosen block / unknown)
             const rec = frameSrc && pageDefects().find(e => e.defect.thermoImagePath === frameSrc || e.defect.rgbImagePath === frameSrc);
             const frame = rec ? defectFrame(rec.defect) : (typeof FRAME.rule() === 'number' ? FRAME.of(frameSrc) || null : null);
-            frameEl.textContent = frameSrc ? `Frame ${frame ?? '?'}` : '';
+            frameEl.textContent = frameSrc ? `Frame ${frame ?? '?'}` : 'Frame ----';   // keeps its place with no anomaly open
             // frame unknown (database frames look wrong, no block chosen): nudge the user to pick one
             const need = !!frameSrc && frameUnknown();
             frameEl.classList.toggle('ak-fneed', need);
@@ -2203,11 +2213,13 @@ function imageFloater(){
         let shift = false;
         const at = new Map();                                  // img -> [x%, y%] last mouse spot
         function applyZoom(){
+            // linked: the image under the mouse sets the spot, every image zooms to that same spot (as a fraction of the image)
+            // :hover, not the last mousemove, so pressing Shift over a still mouse zooms straight away
+            const src = mine.find(i => i.parentElement.matches(':hover') && !i.classList.contains('ak-none'));
+            const [x, y] = (src && at.get(src)) || [50, 50];
             for (const img of mine) {
-                // :hover, not the last mousemove, so pressing Shift over a still mouse zooms straight away
-                const over = img.parentElement.matches(':hover');
+                const over = !!src;
                 const on = shift && over && !img.classList.contains('ak-none');
-                const [x, y] = at.get(img) || [50, 50];
                 clearTimeout(img._akOrigin);
                 if (on || over) img.style.transformOrigin = `${x}% ${y}%`;
                 else img._akOrigin = setTimeout(() => { if (!img.parentElement.matches(':hover')) img.style.transformOrigin = ''; }, 450);   // after the zoom-out
@@ -2326,10 +2338,16 @@ function imageFloater(){
             msPop.addEventListener('click', e => { if (e.target.closest('[data-act="msreset"]')) { resetMeasScale(); show(); return; } const b = e.target.closest('[data-d]'); if (b) { setMeasScale(measScale() + +b.dataset.d * MS_STEP); show(); } });
             msPop.addEventListener('wheel', e => { e.preventDefault(); if (!measRec) return; setMeasScale(measScale() - Math.sign(e.deltaY) * MS_STEP); show(); }, { passive: false });
             show(); document.body.appendChild(msPop); msBtn.classList.add('ak-on');
-            const r = msBtn.getBoundingClientRect(), w = msPop.offsetWidth, h = msPop.offsetHeight;
-            const x = Math.max(EDGE_MARGIN, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - EDGE_MARGIN));
-            const y = r.bottom + 6 + h > innerHeight - EDGE_MARGIN ? r.top - 6 - h : r.bottom + 6;
-            Object.assign(msPop.style, { left: x + 'px', top: Math.max(EDGE_MARGIN, y) + 'px' });
+            // outside the image window so the image and measure box stay visible: above, right, left, below (first that fits)
+            const r = msBtn.getBoundingClientRect(), b = box.getBoundingClientRect(), w = msPop.offsetWidth, h = msPop.offsetHeight, G = 6;
+            const cx = v => Math.max(EDGE_MARGIN, Math.min(v, innerWidth - w - EDGE_MARGIN)), cy = v => Math.max(EDGE_MARGIN, Math.min(v, innerHeight - h - EDGE_MARGIN));
+            const spots = [
+                [b.top - G - h >= EDGE_MARGIN, cx(r.left + r.width / 2 - w / 2), b.top - G - h],
+                [b.right + G + w <= innerWidth - EDGE_MARGIN, b.right + G, cy(r.top)],
+                [b.left - G - w >= EDGE_MARGIN, b.left - G - w, cy(r.top)],
+                [b.bottom + G + h <= innerHeight - EDGE_MARGIN, cx(r.left + r.width / 2 - w / 2), b.bottom + G]];
+            const s = spots.find(p => p[0]) || [0, cx(r.left + r.width / 2 - w / 2), cy(r.bottom + G)];   // nowhere free: under the button as before
+            Object.assign(msPop.style, { left: s[1] + 'px', top: s[2] + 'px' });
         }
         msBtn.addEventListener('click', e => { e.stopPropagation(); if (msPop) return closeMs(); needAnom(); openMs(); });
         document.addEventListener('mousedown', e => { if (msPop && !msPop.contains(e.target) && !msBtn.contains(e.target)) closeMs(); });
@@ -2400,8 +2418,8 @@ function imageFloater(){
         function minImgW(){
             const panel = document.querySelector('.ak-panel');
             if (panel && !panelWatched) { new ResizeObserver(() => setImgW(imgW)).observe(panel); panelWatched = true; }
-            // stacked (vertical): never narrower than the title-bar buttons in one row (they can drop below the frame number, not wrap)
-            if (!isH()) { const b = box.querySelector('.ak-ihead > .ak-ibtns'); return Math.max(MIN_IMG_W, b ? b.scrollWidth + 12 : 0); }
+            // stacked (vertical): never narrower than the anomaly panel in its narrow layout (the title-bar buttons wrap to fit)
+            if (!isH()) return Math.max(MIN_IMG_W, PANEL_V_W - chrome().w);
             if (!MATCH_PANEL_H || !panel || !panel.classList.contains('ak-h') || !panel.offsetHeight) return MIN_IMG_W;
             return Math.max(MIN_IMG_W, (panel.offsetHeight - chrome().h) / ASPECT);   // floater height = panel height
         }
@@ -2466,10 +2484,12 @@ function windowLayouts(host){
     const KEY = 'akLayouts', CUR_KEY = 'akLayoutCur', N = 3, NAMES = ['Alpha', 'Beta', 'Gamma'];
     const toast = makeToast('ak-toast-bottom', 3500);
     // default slots for a fresh browser (paste the output of akExportLayouts() here)
-    const DEFAULT_LAYOUT = { wins: { panel: { x: 622, y: 59, h: true, hidden: false }, images: { x: 8, y: 59, h: false, hidden: false, imgW: 581 },
-                  tools: { x: 1643, y: 59, h: true, hidden: false }, qa: { x: 1374, y: 788, h: false, hidden: false, width: 530 } },
-          stack: ['tools', 'qa', 'panel'], panelSize: { w: 1010, noteH: 37, foldH: false, foldV: true }, anchor: { x: 315, y: -20 },
-          vw: 1912, vh: 996, zoom: 100, at: '2026-12-03T15:49:49.092Z' };
+    // first-time default (all three slots): narrow anomaly panel top left, image window under it, map tools top right, List Check bottom right (all open).
+    // Saved layouts (localStorage) are never replaced by this.
+    const DEFAULT_LAYOUT = { wins: { panel: { x: 8, y: 59, h: false, hidden: false }, images: { x: 8, y: 553, h: false, hidden: false, imgW: 214 },
+                  tools: { x: 1504, y: 59, h: true, hidden: false }, qa: { x: 1235, y: 760, h: false, hidden: false, width: 530 } },   // bottom right (the copy had no qa position)
+          stack: ['images'], panelSize: { w: 548, noteH: 68, foldH: true, foldV: false }, anchor: { x: 315, y: -20 },
+          vw: 1773, vh: 1036, zoom: 100, at: '2026-12-10T15:26:25.247Z' };
     const DEFAULT_SLOTS = [0, 1, 2].map(() => JSON.parse(JSON.stringify(DEFAULT_LAYOUT)));   // Alpha in all three
     let slots = []; try { slots = JSON.parse(localStorage.getItem(KEY)) || DEFAULT_SLOTS.slice(); } catch (_) { slots = DEFAULT_SLOTS.slice(); }
     let cur = Math.min(N, Math.max(1, +localStorage.getItem(CUR_KEY) || 1));
@@ -2601,7 +2621,7 @@ function mapTools(){
     ];
     // ------------------
 
-    let box = null, hidden = localStorage.getItem(HIDDEN_KEY) === 'true';
+    let box = null, hidden = localStorage.getItem(HIDDEN_KEY) === 'true';   // open unless closed (matches the default layout)
 
     function build(){
         box = document.createElement('div');
@@ -2969,7 +2989,7 @@ function qaWindow(){
     const ROW_ORDER_KEY = 'akQARowOrder';
     try { const ord = JSON.parse(localStorage.getItem(ROW_ORDER_KEY) || '[]'), at = id => { const i = ord.indexOf(id); return i < 0 ? 1e9 : i; };
         model.rows.sort((x, y) => at(x.id) - at(y.id)); } catch (_) {}
-    let box = null, hidden = localStorage.getItem(HIDDEN_KEY) !== 'false';   // closed until opened once
+    let box = null, hidden = localStorage.getItem(HIDDEN_KEY) === 'true';   // open unless closed (matches the default layout)
     let offset = 0;   // first column shown (the mouse wheel moves it)
     let focusId = null;   // anomaly number of the focused / last focused anomaly: its column is outlined
     let keepPlace = null;  // anomaly opened by clicking its number: keep its column where it is
